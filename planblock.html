@@ -1,0 +1,2183 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="application-name" content="PlanBlock" />
+  <meta name="apple-mobile-web-app-title" content="PlanBlock" />
+  <title>PlanBlock</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&family=Noto+Sans+KR:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Pretendard', 'Inter', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      font-size: 14px;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    input, textarea, select, [contenteditable="true"] {
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .thin-scroll::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+    .thin-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .thin-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.45);
+      border-radius: 999px;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    .solid-block {
+      border-radius: 12px;
+      color: #ffffff;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+      transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.15s ease;
+    }
+    .timeline-block {
+      touch-action: none;
+    }
+    .dump-card {
+      touch-action: pan-y;
+    }
+    #dump-list {
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+    }
+    .completed-block {
+      opacity: 0.52;
+      filter: saturate(0.65);
+    }
+    .completed-block .block-title {
+      text-decoration: line-through;
+    }
+    .ghost-block {
+      position: absolute;
+      left: 52px;
+      right: 6px;
+      border-radius: 12px;
+      border: 2px dashed #475569;
+      background: rgba(15, 23, 42, 0.08);
+      pointer-events: none;
+      z-index: 15;
+    }
+    .drag-floating {
+      position: fixed;
+      z-index: 1000;
+      pointer-events: none;
+      transform: scale(1.03);
+      box-shadow: 0 16px 32px rgba(15, 23, 42, 0.28);
+      opacity: 0.95;
+    }
+    .resize-zone {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 16px;
+      cursor: ns-resize;
+      touch-action: none;
+      z-index: 12;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .resize-handle {
+      width: 34px;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.85);
+    }
+  </style>
+</head>
+<body class="fixed inset-0 flex flex-col bg-slate-50 text-slate-900 overflow-hidden">
+
+  <!-- 메인 앱 컨테이너 -->
+  <div id="app" class="w-full max-w-[760px] h-full mx-auto bg-white flex flex-col relative overflow-hidden shadow-xl">
+
+    <!-- 1. 상단 프로젝트 렌즈 바 + 초슬림 한 줄 날짜/기간 바 -->
+    <header class="shrink-0 bg-white border-b border-slate-200 z-20">
+      <div class="px-3 pt-2.5 pb-2 border-b border-slate-100">
+        <div id="project-bar" class="flex flex-wrap items-center gap-1.5 max-h-[88px] overflow-y-auto thin-scroll"></div>
+      </div>
+      <div id="date-period-bar" class="flex items-center gap-1.5 px-3 py-1.5 bg-white overflow-x-auto no-scrollbar whitespace-nowrap"></div>
+    </header>
+
+    <!-- 2. 중앙 2컬럼 싱글 캔버스 (좌 42% 블록 덤프 / 우 58% 타임라인) -->
+    <main class="flex-1 flex min-h-0 overflow-hidden bg-slate-50">
+      <!-- 좌측 블록 덤프 -->
+      <section class="w-[42%] flex flex-col border-r border-slate-200 bg-slate-50 min-h-0">
+        <div class="shrink-0 px-3 py-2 border-b border-slate-200/80 bg-slate-100/80 flex items-center justify-between gap-1.5">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="text-[15px] font-extrabold text-slate-900 truncate">블록 덤프</span>
+            <span id="dump-count" class="text-xs font-extrabold px-2 py-0.5 rounded-full bg-slate-200 text-slate-800 shrink-0">0</span>
+          </div>
+          <button id="btn-open-dump" type="button" title="블록 덤프 추가"
+            class="shrink-0 w-7 h-7 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-base flex items-center justify-center shadow-sm active:scale-90 transition">
+            +
+          </button>
+        </div>
+        <div id="dump-list" class="flex-1 min-h-0 overflow-y-auto thin-scroll p-2.5 pb-6 space-y-2"></div>
+      </section>
+
+      <!-- 우측 타임라인 -->
+      <section class="w-[58%] flex flex-col bg-white min-h-0">
+        <div class="shrink-0 px-3 py-2 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/90">
+          <span id="timeline-header-title" class="text-[15px] font-extrabold text-slate-900 shrink-0">타임라인</span>
+          <span id="timeline-header-sub" class="text-xs font-bold text-slate-500 truncate">0시간 예정</span>
+        </div>
+        <div id="timeline-scroll" class="flex-1 overflow-y-auto thin-scroll relative">
+          <div id="timeline-canvas" class="relative w-full"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 3. 플로팅 토스트 알림 -->
+    <div id="toast" class="pointer-events-none fixed bottom-6 left-1/2 -translate-x-1/2 z-[1200] opacity-0 transition-opacity duration-200">
+      <div id="toast-msg" class="px-4 py-2.5 rounded-full bg-slate-900 text-white text-sm font-bold shadow-lg whitespace-nowrap"></div>
+    </div>
+
+    <!-- 4. 블록 덤프 / 타임라인 빠른 추가 모달 (일반 할 일 & 결정해야 할 일 통합) -->
+    <div id="capture-modal" class="hidden fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[2px] items-center justify-center p-4">
+      <div class="bg-white w-full max-w-[400px] rounded-3xl p-5 shadow-2xl max-h-[90dvh] overflow-y-auto thin-scroll">
+        <div class="flex items-center justify-between mb-3.5">
+          <h3 id="capture-modal-title" class="text-[17px] font-extrabold text-slate-900">블록 덤프 추가</h3>
+          <button id="btn-close-capture" type="button" class="w-8 h-8 rounded-full bg-slate-100 text-slate-700 font-bold text-sm flex items-center justify-center">✕</button>
+        </div>
+
+        <!-- 유형 선택: 일반 할 일 vs 결정해야 할 일 -->
+        <div id="capture-kind-row" class="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-100 mb-4">
+          <button type="button" data-capture-kind="task"
+            class="py-2 rounded-xl text-xs sm:text-sm font-extrabold transition bg-slate-900 text-white shadow-sm">
+            일반 할 일
+          </button>
+          <button type="button" data-capture-kind="decision"
+            class="py-2 rounded-xl text-xs sm:text-sm font-extrabold transition text-slate-600 hover:text-slate-900">
+            결정해야 할 일 (VS)
+          </button>
+        </div>
+
+        <div class="space-y-4 mb-5">
+          <!-- 1) 할 일 / 결정 주제 -->
+          <div>
+            <label id="capture-title-label" class="block text-xs font-extrabold text-slate-600 mb-1.5">할 일</label>
+            <input id="capture-title" type="text" placeholder="할 일이나 장기 목표를 입력하세요"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-[15px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900" />
+          </div>
+
+          <!-- 1-B) 결정해야 할 일 선택 시 비교 후보 입력 -->
+          <div id="capture-decision-fields" class="hidden space-y-2 p-3 rounded-2xl bg-violet-50/70 border border-violet-200">
+            <div class="flex items-center justify-between">
+              <label class="text-xs font-extrabold text-violet-950">비교할 후보 (쉼표로 구분)</label>
+              <span class="text-[11px] font-bold text-violet-700">AI 기준 자동 추천</span>
+            </div>
+            <input id="capture-candidates" type="text" placeholder="예: 후보 A, 후보 B"
+              class="w-full px-3 py-2 rounded-xl bg-white border border-violet-200 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-600" />
+          </div>
+
+          <!-- 2) 컬러 블록 선택 -->
+          <div>
+            <label class="block text-xs font-extrabold text-slate-600 mb-2">컬러 블록 선택</label>
+            <div id="capture-color-picker" class="grid grid-cols-6 gap-2"></div>
+          </div>
+
+          <!-- 3) 예상 기간 -->
+          <div>
+            <label class="block text-xs font-extrabold text-slate-600 mb-1.5">예상 기간</label>
+            <div id="capture-unit-row" class="grid grid-cols-6 gap-1 mb-2.5"></div>
+
+            <!-- 숫자 스테퍼 및 빠른 프리셋 (평생 외) -->
+            <div id="capture-stepper-wrap" class="space-y-2">
+              <div class="flex items-center gap-2">
+                <button id="btn-dur-minus" type="button"
+                  class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-black text-lg flex items-center justify-center active:scale-95 transition">-</button>
+                <div class="flex-1 flex items-center justify-center gap-1.5 bg-slate-100 border border-slate-200 rounded-xl h-10 px-3">
+                  <input id="capture-dur-value" type="number" min="1" max="999" value="1"
+                    class="w-16 text-center bg-transparent text-[16px] font-extrabold text-slate-900 focus:outline-none" />
+                  <span id="capture-dur-unit-label" class="text-sm font-bold text-slate-600">시간</span>
+                </div>
+                <button id="btn-dur-plus" type="button"
+                  class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-black text-lg flex items-center justify-center active:scale-95 transition">+</button>
+              </div>
+              <div id="capture-preset-chips" class="flex flex-wrap gap-1.5"></div>
+            </div>
+
+            <!-- 평생 선택 시 표시 -->
+            <div id="capture-lifetime-box" class="hidden py-2.5 px-3.5 rounded-xl bg-slate-100 border border-slate-200 text-center">
+              <span class="text-sm font-extrabold text-slate-800">장기 평생 목표</span>
+            </div>
+          </div>
+        </div>
+        <button id="btn-submit-capture" type="button"
+          class="w-full py-3 rounded-xl text-white font-extrabold text-[15px] shadow-md active:scale-[0.98] transition"
+          style="background-color: #0ea5e9;">
+          블록 덤프에 추가
+        </button>
+      </div>
+    </div>
+
+    <!-- 5. 프로젝트 추가 / 블록 전환(P) 모달 -->
+    <div id="project-modal" class="hidden fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[2px] items-center justify-center p-4">
+      <div class="bg-white w-full max-w-[380px] rounded-3xl overflow-hidden shadow-2xl max-h-[90dvh] flex flex-col">
+        <!-- 실시간 솔리드 컬러 헤더 배너 -->
+        <div id="proj-modal-banner" class="px-5 py-4 text-white flex items-center justify-between transition-colors" style="background-color: #0f172a;">
+          <h3 id="project-modal-title" class="text-[17px] font-extrabold">새 프로젝트 추가</h3>
+          <button id="btn-close-proj" type="button" class="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 text-white font-bold text-base flex items-center justify-center">✕</button>
+        </div>
+
+        <div class="p-5 overflow-y-auto thin-scroll space-y-4">
+          <!-- 블록 전환(P) 옵션 -->
+          <div id="proj-promote-box" class="hidden p-3 rounded-2xl bg-slate-100 border border-slate-200">
+            <div class="text-xs font-extrabold text-slate-700 mb-2">P 블록 덤프에서 프로젝트로 전환</div>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input id="proj-remove-block-cb" type="checkbox" checked class="w-4 h-4 accent-slate-900 rounded cursor-pointer shrink-0" />
+              <span class="text-sm font-semibold text-slate-800">전환 후 기존 블록 덤프 항목 삭제</span>
+            </label>
+          </div>
+
+          <div>
+            <label class="block text-xs font-extrabold text-slate-600 mb-1.5">프로젝트 이름</label>
+            <input id="proj-name-input" type="text" placeholder="예: 이사, 모란 스튜디오, 사업 정리"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-[15px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900" />
+          </div>
+
+          <!-- 프로젝트 기간 설정 -->
+          <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-xs font-extrabold text-slate-700">프로젝트 기간</label>
+              <span id="proj-period-summary" class="text-xs font-extrabold text-slate-900">1개월</span>
+            </div>
+            <div id="proj-period-presets" class="grid grid-cols-4 gap-1.5"></div>
+            <div class="flex items-center justify-between gap-2 pt-1">
+              <label for="proj-start-date" class="text-xs font-bold text-slate-500 shrink-0">시작일</label>
+              <input id="proj-start-date" type="date" value="2026-12-01"
+                class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-extrabold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-extrabold text-slate-600 mb-2">솔리드 컬러 (미사용 새 컬러 7종)</label>
+            <div id="proj-color-picker" class="flex flex-wrap gap-2.5"></div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-extrabold text-slate-600 mb-1.5">타임라인 표 기준</label>
+            <div id="proj-scale-picker" class="grid grid-cols-4 gap-1.5">
+              <button type="button" data-scale="hourly" class="proj-scale-btn py-2 px-1 rounded-xl text-xs font-extrabold border transition">시간별</button>
+              <button type="button" data-scale="days" class="proj-scale-btn py-2 px-1 rounded-xl text-xs font-extrabold border transition">일별</button>
+              <button type="button" data-scale="weeks" class="proj-scale-btn py-2 px-1 rounded-xl text-xs font-extrabold border transition">주별(한달)</button>
+              <button type="button" data-scale="months" class="proj-scale-btn py-2 px-1 rounded-xl text-xs font-extrabold border transition">월별</button>
+            </div>
+          </div>
+
+          <button id="btn-submit-proj" type="button"
+            class="w-full py-3 rounded-xl text-white font-extrabold text-[15px] shadow-md active:scale-[0.98] transition"
+            style="background-color: #0f172a;">
+            프로젝트 저장하기
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6. 커스텀 삭제 확인 모달 -->
+    <div id="confirm-modal" class="hidden fixed inset-0 z-[70] bg-slate-900/55 backdrop-blur-[2px] items-center justify-center p-4">
+      <div class="bg-white w-full max-w-[330px] rounded-3xl p-5 shadow-2xl text-center">
+        <h3 id="confirm-title" class="text-[17px] font-extrabold text-slate-900 mb-2">삭제 확인</h3>
+        <p id="confirm-desc" class="text-sm font-medium text-slate-600 mb-5 leading-relaxed"></p>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btn-confirm-cancel" type="button" class="py-2.5 rounded-xl bg-slate-100 text-slate-700 font-extrabold text-sm">취소</button>
+          <button id="btn-confirm-ok" type="button" class="py-2.5 rounded-xl bg-rose-600 text-white font-extrabold text-sm">삭제하기</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7. 블록 덤프 항목 전용 장단점 분석 오버레이 (기본 숨김) -->
+    <div id="decision-overlay" class="hidden absolute inset-0 z-40 bg-slate-50 flex-col overflow-hidden">
+      <!-- 상단 헤더 -->
+      <header class="shrink-0 bg-white border-b border-slate-200 px-3 py-2.5 flex items-center justify-between gap-2">
+        <button id="btn-close-decision" type="button"
+          class="shrink-0 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-extrabold text-sm active:scale-95 transition">
+          ← 블록 덤프
+        </button>
+        <div class="flex items-center gap-1.5 min-w-0">
+          <span id="decision-block-dot" class="w-3 h-3 rounded-full shrink-0" style="background-color:#7c3aed;"></span>
+          <h2 id="decision-active-title" class="text-[15px] sm:text-[17px] font-black text-slate-900 truncate">장단점 분석</h2>
+        </div>
+        <button id="btn-confirm-decision-winner" type="button"
+          class="shrink-0 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs sm:text-sm shadow-sm active:scale-95 transition">
+          1위 확정
+        </button>
+      </header>
+
+      <!-- 본문 스크롤 -->
+      <div class="flex-1 overflow-y-auto thin-scroll p-2.5 sm:p-3.5 pb-10">
+        <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <!-- 툴바 -->
+          <div class="px-3 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50">
+            <span id="decision-summary-badge" class="text-xs sm:text-sm font-extrabold text-slate-700">후보별 5점 평가</span>
+            <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+              <button id="btn-add-candidate" type="button"
+                class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-900 font-extrabold text-xs sm:text-sm active:scale-95 transition">
+                + 후보 추가
+              </button>
+              <button id="btn-add-criterion" type="button"
+                class="px-2.5 py-1.5 rounded-xl bg-slate-900 text-white font-extrabold text-xs sm:text-sm active:scale-95 transition">
+                + 기준 추가
+              </button>
+              <button id="btn-ai-more-criteria" type="button"
+                class="px-2.5 py-1.5 rounded-xl text-white font-extrabold text-xs sm:text-sm shadow-sm active:scale-95 transition"
+                style="background-color: #7c3aed;">
+                AI 기준 추천
+              </button>
+            </div>
+          </div>
+
+          <!-- AI 추가 기준 추천 서랍 -->
+          <div id="ai-more-drawer" class="hidden border-b border-violet-200 bg-violet-50/70 p-3"></div>
+
+          <!-- 5점 비교 매트릭스 (후보별 세로 스택 & 자동 순위 정렬) -->
+          <div id="decision-table-wrap" class="p-3 space-y-4 bg-slate-50/60"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function () {
+  'use strict';
+
+  // =========================================================
+  // 1. 상수 및 기본 데이터
+  // =========================================================
+  const STORAGE_KEY = 'planblock_v1';
+  const LEGACY_STORAGE_KEYS = ['chronoblock_v13', 'chronoblock_v12', 'chronoblock_v11', 'chronoblock_v10'];
+  const START_HOUR = 6;
+  const END_HOUR = 23;
+  const HOUR_HEIGHT = 56;
+  const TOTAL_HOURS = END_HOUR - START_HOUR + 1;
+
+  // 블록 덤프용 솔리드 컬러 12종
+  const BLOCK_SOLID_COLORS = [
+    '#0ea5e9', // 스카이 블루
+    '#f97316', // 오렌지
+    '#10b981', // 에메랄드
+    '#6366f1', // 인디고
+    '#e11d48', // 로즈 레드
+    '#8b5cf6', // 바이올렛
+    '#0d9488', // 틸
+    '#d97706', // 앰버
+    '#2563eb', // 로열 블루
+    '#db2777', // 마젠타
+    '#16a34a', // 포레스트 그린
+    '#475569'  // 슬레이트
+  ];
+
+  // 프로젝트용 18색 솔리드 팔레트 (미사용 새 컬러 7종 추천용)
+  const SOLID_PALETTE_18 = [
+    '#0ea5e9', '#f97316', '#10b981', '#6366f1', '#e11d48', '#8b5cf6',
+    '#0d9488', '#d97706', '#2563eb', '#db2777', '#16a34a', '#7c3aed',
+    '#dc2626', '#0891b2', '#4f46e5', '#ca8a04', '#059669', '#9333ea'
+  ];
+
+  const DURATION_UNITS = [
+    { id: 'hour', label: '시', suffix: '시간', defaultVal: 1, presets: [1, 2, 3, 4] },
+    { id: 'day', label: '일', suffix: '일', defaultVal: 3, presets: [1, 3, 5, 7] },
+    { id: 'week', label: '주', suffix: '주', defaultVal: 2, presets: [1, 2, 3, 4] },
+    { id: 'month', label: '월', suffix: '개월', defaultVal: 3, presets: [1, 3, 6, 12] },
+    { id: 'year', label: '년', suffix: '년', defaultVal: 1, presets: [1, 3, 5, 10] },
+    { id: 'lifetime', label: '평생', suffix: '평생', defaultVal: 1, presets: [] }
+  ];
+
+  const PROJECT_PERIOD_PRESETS = [
+    { id: '1d', label: '1일', scale: 'hourly', days: 1 },
+    { id: '1w', label: '1주', scale: 'days', days: 7 },
+    { id: '2w', label: '2주', scale: 'days', days: 14 },
+    { id: '1m', label: '1개월', scale: 'weeks', days: 30 },
+    { id: '3m', label: '3개월', scale: 'months', days: 90 },
+    { id: '6m', label: '6개월', scale: 'months', days: 180 },
+    { id: '1y', label: '1년', scale: 'months', days: 365 }
+  ];
+
+  const DAYS_DATA = [
+    { date: '2026-12-13', dayName: '일', dayNum: '13' },
+    { date: '2026-12-14', dayName: '월', dayNum: '14' },
+    { date: '2026-12-15', dayName: '화', dayNum: '15' },
+    { date: '2026-12-16', dayName: '수', dayNum: '16' },
+    { date: '2026-12-17', dayName: '목', dayNum: '17' },
+    { date: '2026-12-18', dayName: '금', dayNum: '18' },
+    { date: '2026-12-19', dayName: '토', dayNum: '19' }
+  ];
+
+  const DEFAULT_PROJECTS = [
+    { id: 'p_daily', name: '일상', color: '#0ea5e9', periodLabel: '1일', startDate: '2026-12-16', scale: 'hourly' },
+    { id: 'p_move', name: '이사', color: '#f97316', periodLabel: '1개월', startDate: '2026-12-01', scale: 'weeks' },
+    { id: 'p_studio', name: '모란 스튜디오', color: '#10b981', periodLabel: '1주', startDate: '2026-12-13', scale: 'days' },
+    { id: 'p_biz', name: '사업 정리', color: '#6366f1', periodLabel: '1개월', startDate: '2026-12-01', scale: 'weeks' }
+  ];
+
+  const DEFAULT_TASKS = [
+    {
+      id: 't_school',
+      title: '아이 학교 결정',
+      color: '#7c3aed',
+      projectId: 'all',
+      durUnit: 'week',
+      durValue: 2,
+      duration: 1.5,
+      completed: false,
+      decision: {
+        criteria: ['통학 거리 및 안전', '아이 적성 및 예술 환경', '학비 및 경제적 부담', '교우 관계 및 학교 분위기'],
+        candidates: [
+          { id: 'c_unj', name: '운중중', scores: [3, 3, 3, 3] },
+          { id: 'c_faith', name: '페이스톤예술학교', scores: [3, 3, 3, 3] }
+        ],
+        confirmedWinner: ''
+      }
+    },
+    { id: 't_1', title: '이사 업체 3곳 방문 견적 확정', color: '#f97316', projectId: 'p_move', durUnit: 'hour', durValue: 2, duration: 2, completed: false },
+    { id: 't_2', title: '모란 스튜디오 조명 장비 세팅', color: '#10b981', projectId: 'p_studio', durUnit: 'day', durValue: 3, duration: 1.5, completed: false },
+    { id: 't_3', title: '기존 사업자 폐업 및 세무 정산', color: '#6366f1', projectId: 'p_biz', durUnit: 'week', durValue: 2, duration: 1.5, completed: false },
+    { id: 't_4', title: '운동 및 스트레칭 루틴', color: '#0ea5e9', projectId: 'p_daily', durUnit: 'lifetime', durValue: 1, duration: 1, completed: false }
+  ];
+
+  const DEFAULT_BLOCKS = [
+    { id: 'b_1', title: '아침 운동 및 스트레칭', color: '#0ea5e9', projectId: 'p_daily', date: '2026-12-16', startHour: 7.0, duration: 1.0, slotIndex: 2, durLabel: '평생', completed: true },
+    { id: 'b_2', title: '전입신고 및 인터넷 이전 신청', color: '#f97316', projectId: 'p_move', date: '2026-12-16', startHour: 9.5, duration: 1.5, slotIndex: 0, durLabel: '1.5시간', completed: false },
+    { id: 'b_3', title: '모란 스튜디오 바닥 방음 시공', color: '#10b981', projectId: 'p_studio', date: '2026-12-16', startHour: 13.0, duration: 1.5, slotIndex: 3, durLabel: '3일', completed: false },
+    { id: 'b_4', title: '거래처 미수금 및 계약 해지 정리', color: '#6366f1', projectId: 'p_biz', date: '2026-12-16', startHour: 16.0, duration: 1.0, slotIndex: 1, durLabel: '2주', completed: false }
+  ];
+
+  // =========================================================
+  // 2. 상태 관리 및 안전한 LocalStorage 처리
+  // =========================================================
+  function createDefaultState() {
+    return {
+      activeProjectId: 'all',
+      activeScale: 'hourly',
+      selectedDate: '2026-12-16',
+      projects: JSON.parse(JSON.stringify(DEFAULT_PROJECTS)),
+      tasks: JSON.parse(JSON.stringify(DEFAULT_TASKS)),
+      blocks: JSON.parse(JSON.stringify(DEFAULT_BLOCKS)),
+      activeDecisionTaskId: null
+    };
+  }
+
+  function loadState() {
+    try {
+      let raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) {
+        for (let i = 0; i < LEGACY_STORAGE_KEYS.length; i++) {
+          const legacy = localStorage.getItem(LEGACY_STORAGE_KEYS[i]);
+          if (legacy) {
+            raw = legacy;
+            break;
+          }
+        }
+      }
+      if (!raw) return createDefaultState();
+      const parsed = JSON.parse(raw);
+      return {
+        activeProjectId: parsed.activeProjectId || 'all',
+        activeScale: parsed.activeScale || 'hourly',
+        selectedDate: parsed.selectedDate || '2026-12-16',
+        projects: Array.isArray(parsed.projects) ? parsed.projects : JSON.parse(JSON.stringify(DEFAULT_PROJECTS)),
+        tasks: Array.isArray(parsed.tasks) ? parsed.tasks : JSON.parse(JSON.stringify(DEFAULT_TASKS)),
+        blocks: Array.isArray(parsed.blocks) ? parsed.blocks : JSON.parse(JSON.stringify(DEFAULT_BLOCKS)),
+        activeDecisionTaskId: null
+      };
+    } catch (e) {
+      return createDefaultState();
+    }
+  }
+
+  let state = loadState();
+
+  function saveState() {
+    try {
+      const toSave = {
+        activeProjectId: state.activeProjectId,
+        activeScale: state.activeScale,
+        selectedDate: state.selectedDate,
+        projects: state.projects,
+        tasks: state.tasks,
+        blocks: state.blocks
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
+    } catch (e) {
+      // 스토리지 용량 제한 시 메모리 유지
+    }
+  }
+
+  // 모달 임시 상태
+  let captureKind = 'task';
+  let captureSelectedColor = BLOCK_SOLID_COLORS[0];
+  let captureSelectedUnit = 'hour';
+  let capturePresetHour = null;
+  let capturePresetSlotIndex = null;
+
+  let projectModalSelectedColor = '#7c3aed';
+  let projectModalSelectedPeriod = '1개월';
+  let projectModalSelectedScale = 'weeks';
+  let promoteSourceTaskId = null;
+
+  let pendingConfirmAction = null;
+
+  // =========================================================
+  // 3. 유틸리티 함수
+  // =========================================================
+  function uid(prefix) {
+    return prefix + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    const txt = document.getElementById('toast-msg');
+    if (!el || !txt) return;
+    txt.textContent = msg;
+    el.classList.remove('opacity-0');
+    el.classList.add('opacity-100');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      el.classList.remove('opacity-100');
+      el.classList.add('opacity-0');
+    }, 2200);
+  }
+
+  function formatDurationLabel(unit, val) {
+    if (unit === 'lifetime') return '평생';
+    const u = DURATION_UNITS.find((item) => item.id === unit) || DURATION_UNITS[0];
+    const num = Math.max(1, Number(val) || 1);
+    return num + u.suffix;
+  }
+
+  function formatHourLabel(hourFloat) {
+    const h = Math.floor(hourFloat);
+    const m = Math.round((hourFloat - h) * 60);
+    return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+  }
+
+  function getActiveProject() {
+    if (state.activeProjectId === 'all') return null;
+    return state.projects.find((p) => p.id === state.activeProjectId) || null;
+  }
+
+  function getTopCandidateName(task) {
+    if (!task || !task.decision || !Array.isArray(task.decision.candidates) || task.decision.candidates.length === 0) {
+      return '';
+    }
+    if (task.decision.confirmedWinner) {
+      return task.decision.confirmedWinner;
+    }
+    let best = task.decision.candidates[0];
+    let bestSum = -1;
+    task.decision.candidates.forEach((cand) => {
+      const sum = (cand.scores || []).reduce((acc, s) => acc + (Number(s) || 0), 0);
+      if (sum > bestSum) {
+        bestSum = sum;
+        best = cand;
+      }
+    });
+    return best ? best.name : '';
+  }
+
+  function getUnusedProjectColors(extraColor) {
+    const used = new Set(state.projects.map((p) => p.color.toLowerCase()));
+    const unused = [];
+    if (extraColor) {
+      unused.push(extraColor);
+    }
+    for (let i = 0; i < SOLID_PALETTE_18.length; i++) {
+      const c = SOLID_PALETTE_18[i];
+      if (!used.has(c.toLowerCase()) && !unused.some((u) => u.toLowerCase() === c.toLowerCase())) {
+        unused.push(c);
+      }
+      if (unused.length >= 7) break;
+    }
+    while (unused.length < 7) {
+      const fallback = SOLID_PALETTE_18[unused.length % SOLID_PALETTE_18.length];
+      if (!unused.includes(fallback)) unused.push(fallback);
+      else break;
+    }
+    return unused;
+  }
+
+  function computeEndDateLabel(startDateStr, periodLabel) {
+    const preset = PROJECT_PERIOD_PRESETS.find((p) => p.label === periodLabel) || PROJECT_PERIOD_PRESETS[3];
+    const parts = (startDateStr || '2026-12-01').split('-').map(Number);
+    if (parts.length !== 3 || parts.some(isNaN)) return periodLabel;
+    const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+    dt.setDate(dt.getDate() + preset.days - 1);
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
+    return periodLabel + ' (' + startDateStr.slice(5).replace('-', '.') + ' ~ ' + m + '.' + d + ')';
+  }
+
+  // =========================================================
+  // 4. 상단 프로젝트 바 & 날짜/기간 바 렌더링
+  // =========================================================
+  function renderProjectBar() {
+    const bar = document.getElementById('project-bar');
+    if (!bar) return;
+
+    const isAll = state.activeProjectId === 'all';
+    let html = '';
+
+    // '전체' 버튼 (스카이 블루 강조)
+    html += `
+      <button type="button" data-action="select-project" data-project-id="all"
+        class="px-3 py-1.5 rounded-full text-xs sm:text-[13px] font-extrabold transition shrink-0 ${
+          isAll
+            ? 'text-white shadow-sm'
+            : 'bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100'
+        }"
+        style="${isAll ? 'background-color:#0284c7;' : ''}">
+        전체
+      </button>
+    `;
+
+    // 프로젝트 탭 목록 (개별 삭제 × 버튼 포함)
+    state.projects.forEach((proj) => {
+      const active = state.activeProjectId === proj.id;
+      html += `
+        <div class="inline-flex items-center rounded-full transition shrink-0 ${
+          active ? 'shadow-sm text-white' : 'bg-slate-100 text-slate-800 border border-slate-200 hover:bg-slate-200/70'
+        }" style="${active ? 'background-color:' + escapeHtml(proj.color) + ';' : ''}">
+          <button type="button" data-action="select-project" data-project-id="${escapeHtml(proj.id)}"
+            class="pl-2.5 pr-1.5 py-1.5 text-xs sm:text-[13px] font-extrabold flex items-center gap-1.5">
+            ${!active ? `<span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${escapeHtml(proj.color)};"></span>` : ''}
+            <span>${escapeHtml(proj.name)}</span>
+            ${proj.periodLabel ? `<span class="text-[10px] font-bold opacity-80">${escapeHtml(proj.periodLabel)}</span>` : ''}
+          </button>
+          <button type="button" data-action="delete-project" data-project-id="${escapeHtml(proj.id)}"
+            title="${escapeHtml(proj.name)} 삭제"
+            class="pr-2 pl-0.5 py-1.5 text-[11px] font-black opacity-75 hover:opacity-100 leading-none">
+            ✕
+          </button>
+        </div>
+      `;
+    });
+
+    // '+ Project' 버튼 (블랙 & 화이트)
+    html += `
+      <button type="button" id="btn-open-project-modal"
+        class="px-3 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-[13px] font-extrabold transition shrink-0 shadow-sm active:scale-95">
+        + Project
+      </button>
+    `;
+
+    bar.innerHTML = html;
+  }
+
+  function renderDatePeriodBar() {
+    const bar = document.getElementById('date-period-bar');
+    if (!bar) return;
+
+    const proj = getActiveProject();
+    let html = '';
+
+    if (state.activeScale === 'hourly') {
+      html += `<span class="text-xs font-black text-slate-900 pr-1.5 border-r border-slate-200 shrink-0">2026.12</span>`;
+      DAYS_DATA.forEach((d) => {
+        const selected = state.selectedDate === d.date;
+        html += `
+          <button type="button" data-action="select-date" data-date="${d.date}"
+            class="px-2 py-1 rounded-lg text-xs font-extrabold transition shrink-0 ${
+              selected ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+            }">
+            ${d.dayName} ${d.dayNum}
+          </button>
+        `;
+      });
+    } else {
+      const label = proj
+        ? `${proj.name} · ${computeEndDateLabel(proj.startDate || '2026-12-01', proj.periodLabel || '1개월')}`
+        : '전체 기간 보기 (2026.12)';
+      html += `<span class="text-xs font-extrabold text-slate-800 pr-2 shrink-0">${escapeHtml(label)}</span>`;
+    }
+
+    // 우측 표 기준 전환 버튼 (시간별 / 일별 / 주별(한달) / 월별)
+    const scales = [
+      { id: 'hourly', label: '시간별' },
+      { id: 'days', label: '일별' },
+      { id: 'weeks', label: '주별(한달)' },
+      { id: 'months', label: '월별' }
+    ];
+
+    html += `<div class="ml-auto flex items-center gap-1 pl-2 border-l border-slate-200 shrink-0">`;
+    scales.forEach((sc) => {
+      const active = state.activeScale === sc.id;
+      html += `
+        <button type="button" data-action="change-scale" data-scale="${sc.id}"
+          class="px-2 py-1 rounded-lg text-[11px] font-extrabold transition ${
+            active ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+          }">
+          ${sc.label}
+        </button>
+      `;
+    });
+    html += `</div>`;
+
+    bar.innerHTML = html;
+  }
+
+  // =========================================================
+  // 5. 좌측 블록 덤프 렌더링 (1컬러 카드 & 1위 후보 한 줄 표시)
+  // =========================================================
+  function renderDumpList() {
+    const list = document.getElementById('dump-list');
+    const countEl = document.getElementById('dump-count');
+    if (!list || !countEl) return;
+
+    const filtered = state.tasks.filter((t) => {
+      if (state.activeProjectId === 'all') return true;
+      return t.projectId === state.activeProjectId || t.projectId === 'all';
+    });
+
+    countEl.textContent = String(filtered.length);
+
+    if (filtered.length === 0) {
+      list.innerHTML = `
+        <div class="py-10 px-3 text-center rounded-2xl border border-dashed border-slate-300 bg-white/70">
+          <p class="text-xs font-bold text-slate-500 mb-2">등록된 블록 덤프가 없습니다.</p>
+          <button type="button" data-action="open-dump-empty"
+            class="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-extrabold">
+            + 새 블록 추가
+          </button>
+        </div>
+      `;
+      return;
+    }
+
+    list.innerHTML = filtered.map((task) => {
+      const durText = formatDurationLabel(task.durUnit || 'hour', task.durValue || task.duration || 1);
+      const topCand = getTopCandidateName(task);
+      const hasDecision = Boolean(task.decision);
+      const isConfirmed = Boolean(task.decision && task.decision.confirmedWinner);
+
+      return `
+        <div data-task-id="${escapeHtml(task.id)}"
+          class="dump-card solid-block p-2.5 cursor-pointer relative ${task.completed ? 'completed-block' : ''}"
+          style="background-color: ${escapeHtml(task.color || '#0ea5e9')};">
+
+          <!-- 상단 한 줄: 기간 배지 + 1위 후보 한 곳 + 액션 버튼(VS / P / ✓ / ✕) -->
+          <div class="flex items-center justify-between gap-1 mb-1.5">
+            <div class="flex items-center gap-1 min-w-0 flex-1">
+              <span class="px-1.5 py-0.5 rounded-md bg-black/20 text-white text-[10px] font-extrabold shrink-0">
+                ${escapeHtml(durText)}
+              </span>
+              ${
+                topCand
+                  ? `<span class="px-1.5 py-0.5 rounded-md ${isConfirmed ? 'bg-white text-slate-900' : 'bg-black/25 text-white'} text-[10px] font-extrabold truncate">
+                      ${escapeHtml(topCand)}
+                    </span>`
+                  : ''
+              }
+            </div>
+
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" data-action="open-decision" data-task-id="${escapeHtml(task.id)}"
+                title="장단점 분석 (VS)"
+                class="px-1.5 h-5 rounded-md ${hasDecision ? 'bg-white text-slate-900' : 'bg-black/20 hover:bg-black/35 text-white'} text-[10px] font-black flex items-center justify-center">
+                VS
+              </button>
+              <button type="button" data-action="promote-project" data-task-id="${escapeHtml(task.id)}"
+                title="프로젝트로 전환 (P)"
+                class="w-5 h-5 rounded-md bg-black/20 hover:bg-black/35 text-white text-[10px] font-black flex items-center justify-center">
+                P
+              </button>
+              <button type="button" data-action="toggle-task" data-task-id="${escapeHtml(task.id)}"
+                title="완료 표시"
+                class="w-5 h-5 rounded-md bg-black/20 hover:bg-black/35 text-white text-[10px] font-black flex items-center justify-center">
+                ✓
+              </button>
+              <button type="button" data-action="delete-task" data-task-id="${escapeHtml(task.id)}"
+                title="삭제"
+                class="w-5 h-5 rounded-md bg-black/20 hover:bg-black/35 text-white text-[10px] font-black flex items-center justify-center">
+                ✕
+              </button>
+            </div>
+          </div>
+
+          <!-- 하단: 가로 전체 폭 할 일 제목 + 타임라인 배치 안내 -->
+          <div class="flex items-end justify-between gap-1.5">
+            <div class="block-title text-[13px] sm:text-[14px] font-extrabold leading-snug break-words flex-1">
+              ${escapeHtml(task.title)}
+            </div>
+            <button type="button" data-action="schedule-task" data-task-id="${escapeHtml(task.id)}"
+              title="우측 타임라인에 바로 배치"
+              class="shrink-0 px-2 py-0.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[10px] font-extrabold">
+              배치 →
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // =========================================================
+  // 6. 우측 타임라인 렌더링 (시간별 / 일별 / 주별(한달) / 월별)
+  // =========================================================
+  function getFilteredBlocks() {
+    return state.blocks.filter((b) => {
+      if (state.activeProjectId !== 'all' && b.projectId !== state.activeProjectId && b.projectId !== 'all') {
+        return false;
+      }
+      if (state.activeScale === 'hourly') {
+        return b.date === state.selectedDate;
+      }
+      return true;
+    });
+  }
+
+  function renderTimeline() {
+    const canvas = document.getElementById('timeline-canvas');
+    const titleEl = document.getElementById('timeline-header-title');
+    const subEl = document.getElementById('timeline-header-sub');
+    if (!canvas || !titleEl || !subEl) return;
+
+    const proj = getActiveProject();
+    titleEl.textContent = proj ? `${proj.name} 타임라인` : '타임라인';
+
+    const visibleBlocks = getFilteredBlocks();
+
+    // 1) 시간별 타임라인 (06:00 ~ 23:00)
+    if (state.activeScale === 'hourly') {
+      const totalHours = visibleBlocks.reduce((acc, b) => acc + (Number(b.duration) || 1), 0);
+      const formattedHours = Number.isInteger(totalHours) ? totalHours : totalHours.toFixed(1);
+      subEl.textContent = `${formattedHours}시간 예정`;
+
+      canvas.style.height = (TOTAL_HOURS * HOUR_HEIGHT) + 'px';
+
+      let html = '';
+      for (let i = 0; i < TOTAL_HOURS; i++) {
+        const hour = START_HOUR + i;
+        const top = i * HOUR_HEIGHT;
+        html += `
+          <div data-action="slot-quick-add" data-hour="${hour}"
+            class="absolute left-0 right-0 border-b border-slate-100 flex items-start hover:bg-slate-50/80 cursor-pointer"
+            style="top:${top}px; height:${HOUR_HEIGHT}px;">
+            <span class="w-12 shrink-0 text-[11px] font-bold text-slate-400 text-right pr-2 pt-1 select-none">
+              ${String(hour).padStart(2, '0')}:00
+            </span>
+            <div class="flex-1 h-full border-l border-slate-100 relative">
+              <div class="absolute left-0 right-0 top-1/2 border-t border-dashed border-slate-100/80 pointer-events-none"></div>
+            </div>
+          </div>
+        `;
+      }
+
+      // 고스트 드롭 인디케이터용 컨테이너
+      html += `<div id="timeline-ghost" class="ghost-block hidden"></div>`;
+
+      // 일정 블록 렌더링
+      visibleBlocks.forEach((b) => {
+        const top = (b.startHour - START_HOUR) * HOUR_HEIGHT + 2;
+        const height = Math.max(28, b.duration * HOUR_HEIGHT - 4);
+        const endHour = b.startHour + b.duration;
+        const timeRange = `${formatHourLabel(b.startHour)} - ${formatHourLabel(endHour)}`;
+
+        html += `
+          <div data-block-id="${escapeHtml(b.id)}"
+            class="timeline-block solid-block absolute left-[52px] right-1.5 px-2.5 py-1.5 flex flex-col justify-between overflow-hidden cursor-grab ${
+              b.completed ? 'completed-block' : ''
+            }"
+            style="top:${top}px; height:${height}px; background-color:${escapeHtml(b.color || '#0ea5e9')}; z-index:10;">
+            <div class="flex items-start justify-between gap-1 min-w-0">
+              <div class="min-w-0 flex-1">
+                <div class="block-title text-xs sm:text-[13px] font-extrabold leading-tight truncate">
+                  ${escapeHtml(b.title)}
+                </div>
+                ${
+                  height >= 42
+                    ? `<div class="text-[10px] font-bold text-white/85 mt-0.5 truncate">${escapeHtml(timeRange)}${b.durLabel ? ' · ' + escapeHtml(b.durLabel) : ''}</div>`
+                    : ''
+                }
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" data-action="toggle-block" data-block-id="${escapeHtml(b.id)}"
+                  title="완료"
+                  class="w-5 h-5 rounded-md bg-black/20 hover:bg-black/35 text-white text-[10px] font-black flex items-center justify-center">
+                  ✓
+                </button>
+                <button type="button" data-action="unschedule-block" data-block-id="${escapeHtml(b.id)}"
+                  title="블록 덤프로 되돌리기"
+                  class="w-5 h-5 rounded-md bg-black/20 hover:bg-black/35 text-white text-[10px] font-black flex items-center justify-center">
+                  ↩
+                </button>
+              </div>
+            </div>
+            <div class="resize-zone" data-resize-block-id="${escapeHtml(b.id)}">
+              <div class="resize-handle"></div>
+            </div>
+          </div>
+        `;
+      });
+
+      canvas.innerHTML = html;
+      return;
+    }
+
+    // 2) 일별 / 주별(한달) / 월별 표 모드
+    canvas.style.height = 'auto';
+    let slots = [];
+    if (state.activeScale === 'days') {
+      slots = DAYS_DATA.map((d, idx) => ({
+        index: idx,
+        label: `${idx + 1}일차`,
+        sub: `12.${d.dayNum} (${d.dayName})`
+      }));
+      subEl.textContent = `7일 기준 · ${visibleBlocks.length}개 블록`;
+    } else if (state.activeScale === 'weeks') {
+      slots = [
+        { index: 0, label: '1주차', sub: '12.01 ~ 12.06' },
+        { index: 1, label: '2주차', sub: '12.07 ~ 12.13' },
+        { index: 2, label: '3주차', sub: '12.14 ~ 12.20' },
+        { index: 3, label: '4주차', sub: '12.21 ~ 12.27' },
+        { index: 4, label: '5주차', sub: '12.28 ~ 12.31' }
+      ];
+      subEl.textContent = `한 달(5주) 기준 · ${visibleBlocks.length}개 블록`;
+    } else {
+      slots = [
+        { index: 0, label: '1개월차', sub: '기초 세팅' },
+        { index: 1, label: '2개월차', sub: '중간 실행' },
+        { index: 2, label: '3개월차', sub: '점검 및 보완' },
+        { index: 3, label: '4개월차', sub: '심화 확장' },
+        { index: 4, label: '5개월차', sub: '안정화 단계' },
+        { index: 5, label: '6개월차', sub: '최종 마무리' }
+      ];
+      subEl.textContent = `월별 기준 · ${visibleBlocks.length}개 블록`;
+    }
+
+    let slotHtml = `<div class="divide-y divide-slate-200">`;
+    slots.forEach((slot) => {
+      const slotBlocks = visibleBlocks.filter((b) => (Number(b.slotIndex) || 0) % slots.length === slot.index);
+      slotHtml += `
+        <div class="p-2.5 min-h-[84px] flex gap-2.5 hover:bg-slate-50/70 transition">
+          <div class="w-16 shrink-0 pt-0.5">
+            <div class="text-xs font-black text-slate-900">${escapeHtml(slot.label)}</div>
+            <div class="text-[10px] font-bold text-slate-400 mt-0.5">${escapeHtml(slot.sub)}</div>
+            <button type="button" data-action="slot-quick-add" data-slot-index="${slot.index}"
+              class="mt-1.5 px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-extrabold">
+              + 추가
+            </button>
+          </div>
+          <div class="flex-1 space-y-1.5">
+            ${
+              slotBlocks.length === 0
+                ? `<div data-action="slot-quick-add" data-slot-index="${slot.index}"
+                    class="h-14 rounded-xl border border-dashed border-slate-200 flex items-center justify-center text-[11px] font-bold text-slate-400 cursor-pointer hover:border-slate-300">
+                    비어 있음 (탭하여 일정 추가)
+                  </div>`
+                : slotBlocks.map((b) => `
+                  <div class="solid-block px-2.5 py-2 flex items-center justify-between gap-2 ${b.completed ? 'completed-block' : ''}"
+                    style="background-color:${escapeHtml(b.color || '#0ea5e9')};">
+                    <div class="min-w-0 flex-1">
+                      <div class="block-title text-xs sm:text-[13px] font-extrabold truncate">${escapeHtml(b.title)}</div>
+                      ${b.durLabel ? `<div class="text-[10px] font-bold text-white/85">${escapeHtml(b.durLabel)}</div>` : ''}
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                      <button type="button" data-action="toggle-block" data-block-id="${escapeHtml(b.id)}"
+                        class="w-5 h-5 rounded-md bg-black/20 hover:bg-black/35 text-white text-[10px] font-black flex items-center justify-center">
+                        ✓
+                      </button>
+                      <button type="button" data-action="unschedule-block" data-block-id="${escapeHtml(b.id)}"
+                        class="w-5 h-5 rounded-md bg-black/20 hover:bg-black/35 text-white text-[10px] font-black flex items-center justify-center">
+                        ↩
+                      </button>
+                    </div>
+                  </div>
+                `).join('')
+            }
+          </div>
+        </div>
+      `;
+    });
+    slotHtml += `</div>`;
+    canvas.innerHTML = slotHtml;
+  }
+
+  // =========================================================
+  // 7. 블록 덤프 추가 모달 (일반 할 일 & 결정해야 할 일)
+  // =========================================================
+  function openCaptureModal(presetHour, presetSlotIndex) {
+    capturePresetHour = typeof presetHour === 'number' ? presetHour : null;
+    capturePresetSlotIndex = typeof presetSlotIndex === 'number' ? presetSlotIndex : null;
+    captureKind = 'task';
+    captureSelectedColor = BLOCK_SOLID_COLORS[0];
+    captureSelectedUnit = 'hour';
+
+    const modalTitle = document.getElementById('capture-modal-title');
+    if (modalTitle) {
+      modalTitle.textContent = (capturePresetHour !== null || capturePresetSlotIndex !== null)
+        ? '타임라인에 바로 추가'
+        : '블록 덤프 추가';
+    }
+
+    const titleInput = document.getElementById('capture-title');
+    const candInput = document.getElementById('capture-candidates');
+    const durInput = document.getElementById('capture-dur-value');
+    if (titleInput) titleInput.value = '';
+    if (candInput) candInput.value = '';
+    if (durInput) durInput.value = '1';
+
+    updateCaptureModalUI();
+    const modal = document.getElementById('capture-modal');
+    if (modal) {
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      setTimeout(() => {
+        if (titleInput) titleInput.focus();
+      }, 60);
+    }
+  }
+
+  function closeCaptureModal() {
+    const modal = document.getElementById('capture-modal');
+    if (modal) {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+    capturePresetHour = null;
+    capturePresetSlotIndex = null;
+  }
+
+  function updateCaptureModalUI() {
+    // 유형 버튼 스타일
+    document.querySelectorAll('[data-capture-kind]').forEach((btn) => {
+      const k = btn.getAttribute('data-capture-kind');
+      if (k === captureKind) {
+        btn.className = 'py-2 rounded-xl text-xs sm:text-sm font-extrabold transition bg-slate-900 text-white shadow-sm';
+      } else {
+        btn.className = 'py-2 rounded-xl text-xs sm:text-sm font-extrabold transition text-slate-600 hover:text-slate-900';
+      }
+    });
+
+    const titleLabel = document.getElementById('capture-title-label');
+    const titleInput = document.getElementById('capture-title');
+    const decFields = document.getElementById('capture-decision-fields');
+    if (captureKind === 'decision') {
+      if (titleLabel) titleLabel.textContent = '결정해야 할 주제';
+      if (titleInput) titleInput.placeholder = '예: 아이 학교 결정, 사무실 이전 위치';
+      if (decFields) decFields.classList.remove('hidden');
+    } else {
+      if (titleLabel) titleLabel.textContent = '할 일';
+      if (titleInput) titleInput.placeholder = '할 일이나 장기 목표를 입력하세요';
+      if (decFields) decFields.classList.add('hidden');
+    }
+
+    // 12종 컬러 블록 선택기
+    const picker = document.getElementById('capture-color-picker');
+    if (picker) {
+      picker.innerHTML = BLOCK_SOLID_COLORS.map((c) => {
+        const selected = c.toLowerCase() === captureSelectedColor.toLowerCase();
+        return `
+          <button type="button" data-capture-color="${c}"
+            class="h-9 rounded-xl flex items-center justify-center text-white font-black text-sm transition ${
+              selected ? 'ring-2 ring-offset-2 ring-slate-900 scale-105' : 'opacity-90 hover:opacity-100'
+            }"
+            style="background-color:${c};">
+            ${selected ? '✓' : ''}
+          </button>
+        `;
+      }).join('');
+    }
+
+    // 예상 기간 단위 버튼
+    const unitRow = document.getElementById('capture-unit-row');
+    if (unitRow) {
+      unitRow.innerHTML = DURATION_UNITS.map((u) => {
+        const active = u.id === captureSelectedUnit;
+        return `
+          <button type="button" data-capture-unit="${u.id}"
+            class="py-1.5 rounded-xl text-xs font-extrabold border transition ${
+              active
+                ? 'bg-slate-900 text-white border-slate-900'
+                : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+            }">
+            ${u.label}
+          </button>
+        `;
+      }).join('');
+    }
+
+    const stepperWrap = document.getElementById('capture-stepper-wrap');
+    const lifetimeBox = document.getElementById('capture-lifetime-box');
+    const unitLabelEl = document.getElementById('capture-dur-unit-label');
+    const presetsEl = document.getElementById('capture-preset-chips');
+    const unitObj = DURATION_UNITS.find((u) => u.id === captureSelectedUnit) || DURATION_UNITS[0];
+
+    if (captureSelectedUnit === 'lifetime') {
+      if (stepperWrap) stepperWrap.classList.add('hidden');
+      if (lifetimeBox) lifetimeBox.classList.remove('hidden');
+    } else {
+      if (stepperWrap) stepperWrap.classList.remove('hidden');
+      if (lifetimeBox) lifetimeBox.classList.add('hidden');
+      if (unitLabelEl) unitLabelEl.textContent = unitObj.suffix;
+      if (presetsEl) {
+        presetsEl.innerHTML = unitObj.presets.map((p) => `
+          <button type="button" data-capture-preset="${p}"
+            class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold">
+            ${p}${unitObj.suffix}
+          </button>
+        `).join('');
+      }
+    }
+
+    const submitBtn = document.getElementById('btn-submit-capture');
+    if (submitBtn) {
+      submitBtn.style.backgroundColor = captureSelectedColor;
+      submitBtn.textContent = (capturePresetHour !== null || capturePresetSlotIndex !== null)
+        ? '타임라인에 추가'
+        : (captureKind === 'decision' ? '추가하고 장단점 분석하기' : '블록 덤프에 추가');
+    }
+  }
+
+  function submitCapture() {
+    const titleInput = document.getElementById('capture-title');
+    const candInputEl = document.getElementById('capture-candidates');
+    const durInput = document.getElementById('capture-dur-value');
+
+    const title = titleInput ? titleInput.value.trim() : '';
+    if (!title) {
+      showToast('할 일 내용을 입력해 주세요.');
+      if (titleInput) titleInput.focus();
+      return;
+    }
+
+    const durValue = captureSelectedUnit === 'lifetime' ? 1 : Math.max(1, parseInt(durInput ? durInput.value : '1', 10) || 1);
+    const durLabel = formatDurationLabel(captureSelectedUnit, durValue);
+    const timelineDur = captureSelectedUnit === 'hour' ? Math.min(8, Math.max(0.5, durValue)) : 1.0;
+    const isDecision = captureKind === 'decision';
+
+    // 타임라인 빈 칸을 직접 눌러 추가한 경우
+    if (capturePresetHour !== null || capturePresetSlotIndex !== null) {
+      const newBlock = {
+        id: uid('b'),
+        title: title,
+        color: captureSelectedColor,
+        projectId: state.activeProjectId,
+        date: state.selectedDate,
+        startHour: capturePresetHour !== null ? capturePresetHour : 9.0,
+        duration: timelineDur,
+        slotIndex: capturePresetSlotIndex !== null ? capturePresetSlotIndex : 0,
+        durLabel: durLabel,
+        completed: false
+      };
+      state.blocks.push(newBlock);
+      saveState();
+      closeCaptureModal();
+      renderAll();
+      showToast('타임라인에 블록이 추가되었습니다.');
+      return;
+    }
+
+    // 블록 덤프에 추가
+    const newTaskId = uid('t');
+    let decisionObj = null;
+    if (isDecision) {
+      const rawCands = candInputEl ? candInputEl.value : '';
+      const candNames = rawCands
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const finalNames = candNames.length >= 2 ? candNames : (candNames.length === 1 ? [candNames[0], '대안 B'] : ['후보 A', '후보 B']);
+      const criteria = generateAICriteriaForTopic(title);
+      decisionObj = {
+        criteria: criteria,
+        candidates: finalNames.map((name) => ({
+          id: uid('c'),
+          name: name,
+          scores: criteria.map(() => 3)
+        })),
+        confirmedWinner: ''
+      };
+    }
+
+    const newTask = {
+      id: newTaskId,
+      title: title,
+      color: captureSelectedColor,
+      projectId: 'all',
+      durUnit: captureSelectedUnit,
+      durValue: durValue,
+      duration: timelineDur,
+      completed: false,
+      decision: decisionObj
+    };
+
+    state.tasks.unshift(newTask);
+    saveState();
+    closeCaptureModal();
+    renderAll();
+
+    if (isDecision) {
+      openDecisionOverlay(newTaskId);
+    } else {
+      showToast('블록 덤프에 추가되었습니다.');
+    }
+  }
+
+  // =========================================================
+  // 8. 프로젝트 추가 / 블록 전환(P) 모달
+  // =========================================================
+  function openProjectModal(sourceTaskId) {
+    promoteSourceTaskId = sourceTaskId || null;
+    const sourceTask = promoteSourceTaskId ? state.tasks.find((t) => t.id === promoteSourceTaskId) : null;
+
+    const modalTitle = document.getElementById('project-modal-title');
+    const promoteBox = document.getElementById('proj-promote-box');
+    const nameInput = document.getElementById('proj-name-input');
+    const startInput = document.getElementById('proj-start-date');
+
+    if (sourceTask) {
+      if (modalTitle) modalTitle.textContent = '프로젝트로 전환 (P)';
+      if (promoteBox) promoteBox.classList.remove('hidden');
+      if (nameInput) nameInput.value = sourceTask.title;
+      projectModalSelectedColor = sourceTask.color || getUnusedProjectColors()[0];
+      if (sourceTask.durUnit === 'day') {
+        projectModalSelectedPeriod = '1주';
+        projectModalSelectedScale = 'days';
+      } else if (sourceTask.durUnit === 'week') {
+        projectModalSelectedPeriod = sourceTask.durValue >= 2 ? '2주' : '1주';
+        projectModalSelectedScale = 'days';
+      } else if (sourceTask.durUnit === 'month' || sourceTask.durUnit === 'year') {
+        projectModalSelectedPeriod = sourceTask.durUnit === 'year' ? '1년' : '3개월';
+        projectModalSelectedScale = 'months';
+      } else {
+        projectModalSelectedPeriod = '1개월';
+        projectModalSelectedScale = 'weeks';
+      }
+    } else {
+      if (modalTitle) modalTitle.textContent = '새 프로젝트 추가';
+      if (promoteBox) promoteBox.classList.add('hidden');
+      if (nameInput) nameInput.value = '';
+      projectModalSelectedColor = getUnusedProjectColors()[0] || '#7c3aed';
+      projectModalSelectedPeriod = '1개월';
+      projectModalSelectedScale = 'weeks';
+    }
+
+    if (startInput && !startInput.value) {
+      startInput.value = '2026-12-01';
+    }
+
+    renderProjectModalTheme();
+    const modal = document.getElementById('project-modal');
+    if (modal) {
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      setTimeout(() => {
+        if (nameInput) nameInput.focus();
+      }, 60);
+    }
+  }
+
+  function closeProjectModal() {
+    const modal = document.getElementById('project-modal');
+    if (modal) {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+    promoteSourceTaskId = null;
+  }
+
+  function renderProjectModalTheme() {
+    const banner = document.getElementById('proj-modal-banner');
+    const submitBtn = document.getElementById('btn-submit-proj');
+    const summaryEl = document.getElementById('proj-period-summary');
+    const startInput = document.getElementById('proj-start-date');
+
+    if (banner) banner.style.backgroundColor = projectModalSelectedColor;
+    if (submitBtn) submitBtn.style.backgroundColor = projectModalSelectedColor;
+    if (summaryEl) {
+      summaryEl.textContent = computeEndDateLabel(startInput ? startInput.value : '2026-12-01', projectModalSelectedPeriod);
+    }
+
+    // 기간 프리셋 버튼
+    const periodWrap = document.getElementById('proj-period-presets');
+    if (periodWrap) {
+      periodWrap.innerHTML = PROJECT_PERIOD_PRESETS.map((p) => {
+        const active = p.label === projectModalSelectedPeriod;
+        return `
+          <button type="button" data-proj-period="${p.label}"
+            class="py-1.5 rounded-xl text-xs font-extrabold border transition ${
+              active
+                ? 'bg-slate-900 text-white border-slate-900'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+            }">
+            ${p.label}
+          </button>
+        `;
+      }).join('');
+    }
+
+    // 미사용 새 솔리드 컬러 7종
+    const sourceTask = promoteSourceTaskId ? state.tasks.find((t) => t.id === promoteSourceTaskId) : null;
+    const colors = getUnusedProjectColors(sourceTask ? sourceTask.color : null);
+    const picker = document.getElementById('proj-color-picker');
+    if (picker) {
+      picker.innerHTML = colors.map((c) => {
+        const selected = c.toLowerCase() === projectModalSelectedColor.toLowerCase();
+        return `
+          <button type="button" data-proj-color="${c}"
+            class="w-9 h-9 rounded-full flex items-center justify-center text-white font-black text-sm transition ${
+              selected ? 'ring-2 ring-offset-2 ring-slate-900 scale-110' : 'opacity-90 hover:opacity-100'
+            }"
+            style="background-color:${c};">
+            ${selected ? '✓' : ''}
+          </button>
+        `;
+      }).join('');
+    }
+
+    // 타임라인 표 기준 선택 버튼
+    document.querySelectorAll('.proj-scale-btn').forEach((btn) => {
+      const sc = btn.getAttribute('data-scale');
+      if (sc === projectModalSelectedScale) {
+        btn.className = 'proj-scale-btn py-2 px-1 rounded-xl text-xs font-extrabold border transition bg-slate-900 text-white border-slate-900';
+      } else {
+        btn.className = 'proj-scale-btn py-2 px-1 rounded-xl text-xs font-extrabold border transition bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200';
+      }
+    });
+  }
+
+  function submitProject() {
+    const nameInput = document.getElementById('proj-name-input');
+    const startInput = document.getElementById('proj-start-date');
+    const removeCb = document.getElementById('proj-remove-block-cb');
+
+    const name = nameInput ? nameInput.value.trim() : '';
+    if (!name) {
+      showToast('프로젝트 이름을 입력해 주세요.');
+      if (nameInput) nameInput.focus();
+      return;
+    }
+
+    const newProjId = uid('p');
+    const newProj = {
+      id: newProjId,
+      name: name,
+      color: projectModalSelectedColor,
+      periodLabel: projectModalSelectedPeriod,
+      startDate: startInput ? startInput.value : '2026-12-01',
+      scale: projectModalSelectedScale
+    };
+
+    state.projects.push(newProj);
+
+    if (promoteSourceTaskId && removeCb && removeCb.checked) {
+      state.tasks = state.tasks.filter((t) => t.id !== promoteSourceTaskId);
+    }
+
+    state.activeProjectId = newProjId;
+    state.activeScale = projectModalSelectedScale;
+    saveState();
+    closeProjectModal();
+    renderAll();
+    showToast(`'${name}' 프로젝트가 생성되었습니다.`);
+  }
+
+  // =========================================================
+  // 9. 삭제 확인 모달
+  // =========================================================
+  function openConfirm(title, desc, onConfirm) {
+    const modal = document.getElementById('confirm-modal');
+    const tEl = document.getElementById('confirm-title');
+    const dEl = document.getElementById('confirm-desc');
+    if (tEl) tEl.textContent = title;
+    if (dEl) dEl.textContent = desc;
+    pendingConfirmAction = onConfirm;
+    if (modal) {
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+  }
+
+  function closeConfirm() {
+    const modal = document.getElementById('confirm-modal');
+    if (modal) {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+    pendingConfirmAction = null;
+  }
+
+  // =========================================================
+  // 10. 블록 덤프 통합 장단점 분석 (세로 스택 & 자동 순위 정렬)
+  // =========================================================
+  function generateAICriteriaForTopic(topic) {
+    const t = (topic || '').toLowerCase();
+    if (t.includes('학교') || t.includes('학원') || t.includes('교육')) {
+      return ['통학 거리 및 안전', '적성 및 교육 환경', '학비 및 경제적 부담', '교우 관계 및 분위기'];
+    }
+    if (t.includes('이사') || t.includes('집') || t.includes('아파트') || t.includes('사무실')) {
+      return ['출퇴근 및 교통 접근성', '예산 및 월 고정비', '주변 생활 인프라', '공간 크기 및 채광'];
+    }
+    if (t.includes('사업') || t.includes('창업') || t.includes('계약')) {
+      return ['초기 투자 비용', '예상 수익성 및 현금흐름', '리스크 및 법적 안정성', '장기 성장 가능성'];
+    }
+    return ['비용 및 가성비', '시간 효율 및 편의성', '장기적 만족도', '리스크 및 안정성'];
+  }
+
+  function openDecisionOverlay(taskId) {
+    const task = state.tasks.find((t) => t.id === taskId);
+    if (!task) return;
+
+    if (!task.decision) {
+      const criteria = generateAICriteriaForTopic(task.title);
+      task.decision = {
+        criteria: criteria,
+        candidates: [
+          { id: uid('c'), name: '선택안 A', scores: criteria.map(() => 3) },
+          { id: uid('c'), name: '선택안 B', scores: criteria.map(() => 3) }
+        ],
+        confirmedWinner: ''
+      };
+      saveState();
+    }
+
+    state.activeDecisionTaskId = taskId;
+    const overlay = document.getElementById('decision-overlay');
+    const drawer = document.getElementById('ai-more-drawer');
+    if (drawer) drawer.classList.add('hidden');
+    if (overlay) {
+      overlay.classList.remove('hidden');
+      overlay.classList.add('flex');
+    }
+    renderDecisionOverlay();
+  }
+
+  function closeDecisionOverlay() {
+    const overlay = document.getElementById('decision-overlay');
+    if (overlay) {
+      overlay.classList.add('hidden');
+      overlay.classList.remove('flex');
+    }
+    state.activeDecisionTaskId = null;
+    renderDumpList();
+  }
+
+  function getRankedCandidates(decision) {
+    const criteriaLen = decision.criteria.length;
+    const maxScore = Math.max(1, criteriaLen * 5);
+
+    const enriched = decision.candidates.map((cand, originalIdx) => {
+      const scores = Array.from({ length: criteriaLen }, (_, idx) => {
+        const v = Number(cand.scores[idx]);
+        return v >= 1 && v <= 5 ? v : 3;
+      });
+      const total = scores.reduce((a, b) => a + b, 0);
+      const avg = criteriaLen > 0 ? (total / criteriaLen).toFixed(1) : '0.0';
+      const pct = Math.round((total / maxScore) * 100);
+      return {
+        ...cand,
+        scores,
+        total,
+        avg,
+        pct,
+        originalIdx
+      };
+    });
+
+    // 총점 내림차순 정렬 (동점 시 기존 순서 유지)
+    enriched.sort((a, b) => (b.total - a.total) || (a.originalIdx - b.originalIdx));
+
+    // 순위 및 공동 순위 계산 (1위 ~ 3위)
+    enriched.forEach((item, idx) => {
+      let rank = 1;
+      for (let i = 0; i < enriched.length; i++) {
+        if (enriched[i].total > item.total) rank++;
+      }
+      const sameCount = enriched.filter((x) => x.total === item.total).length;
+      item.rank = rank;
+      item.isTied = sameCount > 1;
+      item.rankLabel = rank <= 3
+        ? (item.isTied ? `공동${rank}위` : `${rank}위`)
+        : `${rank}위`;
+    });
+
+    return enriched;
+  }
+
+  function renderDecisionOverlay() {
+    const task = state.tasks.find((t) => t.id === state.activeDecisionTaskId);
+    if (!task || !task.decision) return;
+
+    const titleEl = document.getElementById('decision-active-title');
+    const dotEl = document.getElementById('decision-block-dot');
+    const badgeEl = document.getElementById('decision-summary-badge');
+    const wrap = document.getElementById('decision-table-wrap');
+
+    if (titleEl) titleEl.textContent = task.title;
+    if (dotEl) dotEl.style.backgroundColor = task.color || '#7c3aed';
+
+    const ranked = getRankedCandidates(task.decision);
+    const leader = ranked[0];
+    if (badgeEl && leader) {
+      badgeEl.textContent = `현재 1위: ${leader.name} (${leader.rankLabel} · ${leader.total}점)`;
+    }
+
+    if (!wrap) return;
+
+    // 후보별 세로 스택 카드 렌더링 (각 카드마다 평가 기준 반복, 그래프 라인 없음)
+    wrap.innerHTML = ranked.map((cand) => {
+      const isFirst = cand.rank === 1;
+      return `
+        <div class="bg-white rounded-2xl border ${isFirst ? 'border-slate-900 shadow-md' : 'border-slate-200 shadow-sm'} overflow-hidden">
+          <!-- 후보 카드 상단 헤더 -->
+          <div class="px-3.5 py-2.5 flex items-center justify-between gap-2 ${isFirst ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-900'}">
+            <div class="flex items-center gap-2 min-w-0 flex-1">
+              <span class="px-2 py-0.5 rounded-full text-xs font-black shrink-0 ${
+                isFirst ? 'bg-amber-400 text-slate-950' : 'bg-white text-slate-800 border border-slate-300'
+              }">
+                ${escapeHtml(cand.rankLabel)}
+              </span>
+              <input type="text" data-action="edit-candidate-name" data-cand-id="${escapeHtml(cand.id)}"
+                value="${escapeHtml(cand.name)}"
+                class="bg-transparent font-black text-[15px] focus:outline-none border-b border-transparent focus:border-current min-w-0 flex-1 truncate" />
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="text-xs font-extrabold opacity-85">${cand.total}점</span>
+              ${
+                task.decision.candidates.length > 2
+                  ? `<button type="button" data-action="delete-candidate" data-cand-id="${escapeHtml(cand.id)}"
+                      class="w-6 h-6 rounded-lg ${isFirst ? 'bg-white/15 text-white' : 'bg-slate-200 text-slate-700'} text-xs font-black flex items-center justify-center">
+                      ✕
+                    </button>`
+                  : ''
+              }
+            </div>
+          </div>
+
+          <!-- 반복되는 평가 기준 & 1~5점 버튼 -->
+          <div class="divide-y divide-slate-100">
+            ${task.decision.criteria.map((crit, cIdx) => {
+              const currentScore = cand.scores[cIdx] || 3;
+              return `
+                <div class="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-1.5 min-w-0 flex-1">
+                    <input type="text" data-action="edit-criterion" data-crit-idx="${cIdx}"
+                      value="${escapeHtml(crit)}"
+                      class="w-full bg-transparent text-xs sm:text-sm font-bold text-slate-800 focus:outline-none focus:bg-slate-100 rounded px-1 py-0.5 truncate" />
+                    ${
+                      task.decision.criteria.length > 1
+                        ? `<button type="button" data-action="delete-criterion" data-crit-idx="${cIdx}"
+                            title="기준 삭제"
+                            class="text-[11px] font-bold text-slate-400 hover:text-rose-600 px-1 shrink-0">
+                            ✕
+                          </button>`
+                        : ''
+                    }
+                  </div>
+                  <div class="flex items-center gap-1 shrink-0">
+                    ${[1, 2, 3, 4, 5].map((scoreVal) => {
+                      const active = currentScore === scoreVal;
+                      return `
+                        <button type="button" data-action="set-score"
+                          data-cand-id="${escapeHtml(cand.id)}"
+                          data-crit-idx="${cIdx}"
+                          data-score="${scoreVal}"
+                          class="w-8 h-8 rounded-xl text-xs font-black transition ${
+                            active
+                              ? 'bg-slate-900 text-white shadow-sm scale-105'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }">
+                          ${scoreVal}
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          <!-- 하단 합계 행 (그래프 라인 없음) -->
+          <div class="px-3.5 py-2.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-extrabold text-slate-500">합계</span>
+              <span class="px-2 py-0.5 rounded-md text-xs font-black ${
+                isFirst ? 'bg-slate-900 text-white' : 'bg-slate-200 text-slate-800'
+              }">
+                ${escapeHtml(cand.rankLabel)}
+              </span>
+            </div>
+            <div class="text-xs sm:text-sm font-black text-slate-900">
+              총 ${cand.total}점 <span class="text-slate-400 font-bold mx-1">|</span> 평균 ${cand.avg} / 5.0 <span class="text-slate-400 font-bold mx-1">|</span> ${cand.pct}점
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function toggleAIMoreCriteriaDrawer() {
+    const drawer = document.getElementById('ai-more-drawer');
+    const task = state.tasks.find((t) => t.id === state.activeDecisionTaskId);
+    if (!drawer || !task || !task.decision) return;
+
+    if (!drawer.classList.contains('hidden')) {
+      drawer.classList.add('hidden');
+      return;
+    }
+
+    const pool = [
+      '초기 비용 대비 장기 가치',
+      '가족 및 주변 만족도',
+      '유지 관리 및 시간 소모',
+      '향후 변경 및 대안 유연성',
+      '심리적 스트레스 수준',
+      '전문성 및 지원 체계'
+    ];
+    const suggestions = pool.filter((item) => !task.decision.criteria.includes(item)).slice(0, 4);
+
+    drawer.innerHTML = `
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-extrabold text-violet-950">AI 추천 평가 기준 (탭하여 즉시 추가)</span>
+        <button type="button" id="btn-close-ai-drawer" class="text-xs font-bold text-violet-700">닫기</button>
+      </div>
+      <div class="flex flex-wrap gap-1.5">
+        ${suggestions.map((s) => `
+          <button type="button" data-action="apply-ai-criterion" data-criterion="${escapeHtml(s)}"
+            class="px-2.5 py-1.5 rounded-xl bg-white border border-violet-200 hover:bg-violet-600 hover:text-white text-violet-950 text-xs font-extrabold transition">
+            + ${escapeHtml(s)}
+          </button>
+        `).join('')}
+      </div>
+    `;
+    drawer.classList.remove('hidden');
+  }
+
+  // =========================================================
+  // 11. 타임라인 일정 배치 / 드래그 / 리사이징 인터랙션
+  // =========================================================
+  function scheduleTaskToTimeline(taskId) {
+    const task = state.tasks.find((t) => t.id === taskId);
+    if (!task) return;
+
+    const topCand = getTopCandidateName(task);
+    const displayTitle = topCand ? `${task.title} (${topCand})` : task.title;
+    const durLabel = formatDurationLabel(task.durUnit || 'hour', task.durValue || task.duration || 1);
+    const durHours = task.durUnit === 'hour' ? Math.min(8, Math.max(0.5, Number(task.durValue) || 1)) : 1.0;
+
+    // 겹치지 않는 빈 시간대 탐색
+    const dayBlocks = state.blocks.filter((b) => b.date === state.selectedDate);
+    let targetHour = 9.0;
+    for (let h = 8.0; h <= 21.0; h += 0.5) {
+      const clash = dayBlocks.some((b) => h < b.startHour + b.duration && h + durHours > b.startHour);
+      if (!clash) {
+        targetHour = h;
+        break;
+      }
+    }
+
+    const newBlock = {
+      id: uid('b'),
+      title: displayTitle,
+      color: task.color || '#0ea5e9',
+      projectId: state.activeProjectId !== 'all' ? state.activeProjectId : (task.projectId || 'all'),
+      date: state.selectedDate,
+      startHour: targetHour,
+      duration: durHours,
+      slotIndex: state.blocks.length % 5,
+      durLabel: durLabel,
+      completed: false
+    };
+
+    state.blocks.push(newBlock);
+    saveState();
+    renderTimeline();
+    showToast(`'${displayTitle}' 일정을 타임라인에 배치했습니다.`);
+  }
+
+  function setupPointerInteractions() {
+    let activeDrag = null;
+
+    document.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button') || e.target.closest('input')) return;
+
+      // 1) 리사이즈 핸들 드래그
+      const resizeZone = e.target.closest('[data-resize-block-id]');
+      if (resizeZone && state.activeScale === 'hourly') {
+        const blockId = resizeZone.getAttribute('data-resize-block-id');
+        const block = state.blocks.find((b) => b.id === blockId);
+        if (!block) return;
+        e.preventDefault();
+        activeDrag = {
+          mode: 'resize',
+          blockId: blockId,
+          startY: e.clientY,
+          origDuration: block.duration
+        };
+        return;
+      }
+
+      // 2) 타임라인 블록 세로 이동 드래그
+      const blockEl = e.target.closest('.timeline-block');
+      if (blockEl && state.activeScale === 'hourly') {
+        const blockId = blockEl.getAttribute('data-block-id');
+        const block = state.blocks.find((b) => b.id === blockId);
+        if (!block) return;
+        e.preventDefault();
+        activeDrag = {
+          mode: 'move',
+          blockId: blockId,
+          startY: e.clientY,
+          origStartHour: block.startHour
+        };
+      }
+    });
+
+    document.addEventListener('pointermove', (e) => {
+      if (!activeDrag) return;
+      const block = state.blocks.find((b) => b.id === activeDrag.blockId);
+      if (!block) return;
+
+      const deltaY = e.clientY - activeDrag.startY;
+      const deltaHours = Math.round((deltaY / HOUR_HEIGHT) * 2) / 2;
+
+      if (activeDrag.mode === 'resize') {
+        const maxDur = END_HOUR + 1 - block.startHour;
+        block.duration = Math.max(0.5, Math.min(maxDur, activeDrag.origDuration + deltaHours));
+        renderTimeline();
+      } else if (activeDrag.mode === 'move') {
+        const maxStart = END_HOUR + 1 - block.duration;
+        block.startHour = Math.max(START_HOUR, Math.min(maxStart, activeDrag.origStartHour + deltaHours));
+        renderTimeline();
+      }
+    });
+
+    document.addEventListener('pointerup', () => {
+      if (!activeDrag) return;
+      activeDrag = null;
+      saveState();
+    });
+  }
+
+  // =========================================================
+  // 12. 통합 이벤트 바인딩
+  // =========================================================
+  function bindEvents() {
+    // 상단 블록 덤프 '+' 버튼
+    const btnOpenDump = document.getElementById('btn-open-dump');
+    if (btnOpenDump) {
+      btnOpenDump.addEventListener('click', () => openCaptureModal(null, null));
+    }
+
+    // 캡처 모달 닫기 및 유형/컬러/기간 변경
+    const btnCloseCapture = document.getElementById('btn-close-capture');
+    if (btnCloseCapture) btnCloseCapture.addEventListener('click', closeCaptureModal);
+
+    const btnSubmitCapture = document.getElementById('btn-submit-capture');
+    if (btnSubmitCapture) btnSubmitCapture.addEventListener('click', submitCapture);
+
+    const btnDurMinus = document.getElementById('btn-dur-minus');
+    const btnDurPlus = document.getElementById('btn-dur-plus');
+    const durInput = document.getElementById('capture-dur-value');
+
+    if (btnDurMinus && durInput) {
+      btnDurMinus.addEventListener('click', () => {
+        const cur = Math.max(1, parseInt(durInput.value, 10) || 1);
+        durInput.value = String(Math.max(1, cur - 1));
+      });
+    }
+    if (btnDurPlus && durInput) {
+      btnDurPlus.addEventListener('click', () => {
+        const cur = Math.max(1, parseInt(durInput.value, 10) || 1);
+        durInput.value = String(Math.min(999, cur + 1));
+      });
+    }
+
+    // 프로젝트 모달 닫기 / 저장 / 시작일 변경
+    const btnCloseProj = document.getElementById('btn-close-proj');
+    if (btnCloseProj) btnCloseProj.addEventListener('click', closeProjectModal);
+
+    const btnSubmitProj = document.getElementById('btn-submit-proj');
+    if (btnSubmitProj) btnSubmitProj.addEventListener('click', submitProject);
+
+    const projStartInput = document.getElementById('proj-start-date');
+    if (projStartInput) {
+      projStartInput.addEventListener('change', renderProjectModalTheme);
+    }
+
+    // 확인 모달
+    const btnConfirmCancel = document.getElementById('btn-confirm-cancel');
+    const btnConfirmOk = document.getElementById('btn-confirm-ok');
+    if (btnConfirmCancel) btnConfirmCancel.addEventListener('click', closeConfirm);
+    if (btnConfirmOk) {
+      btnConfirmOk.addEventListener('click', () => {
+        if (typeof pendingConfirmAction === 'function') {
+          pendingConfirmAction();
+        }
+        closeConfirm();
+      });
+    }
+
+    // 장단점 분석 오버레이 버튼
+    const btnCloseDecision = document.getElementById('btn-close-decision');
+    if (btnCloseDecision) btnCloseDecision.addEventListener('click', closeDecisionOverlay);
+
+    const btnAddCandidate = document.getElementById('btn-add-candidate');
+    if (btnAddCandidate) {
+      btnAddCandidate.addEventListener('click', () => {
+        const task = state.tasks.find((t) => t.id === state.activeDecisionTaskId);
+        if (!task || !task.decision) return;
+        const nextNum = task.decision.candidates.length + 1;
+        task.decision.candidates.push({
+          id: uid('c'),
+          name: `후보 ${nextNum}`,
+          scores: task.decision.criteria.map(() => 3)
+        });
+        saveState();
+        renderDecisionOverlay();
+      });
+    }
+
+    const btnAddCriterion = document.getElementById('btn-add-criterion');
+    if (btnAddCriterion) {
+      btnAddCriterion.addEventListener('click', () => {
+        const task = state.tasks.find((t) => t.id === state.activeDecisionTaskId);
+        if (!task || !task.decision) return;
+        const nextNum = task.decision.criteria.length + 1;
+        task.decision.criteria.push(`새 평가 기준 ${nextNum}`);
+        task.decision.candidates.forEach((c) => c.scores.push(3));
+        saveState();
+        renderDecisionOverlay();
+      });
+    }
+
+    const btnAiMore = document.getElementById('btn-ai-more-criteria');
+    if (btnAiMore) btnAiMore.addEventListener('click', toggleAIMoreCriteriaDrawer);
+
+    const btnConfirmWinner = document.getElementById('btn-confirm-decision-winner');
+    if (btnConfirmWinner) {
+      btnConfirmWinner.addEventListener('click', () => {
+        const task = state.tasks.find((t) => t.id === state.activeDecisionTaskId);
+        if (!task || !task.decision) return;
+        const ranked = getRankedCandidates(task.decision);
+        if (ranked.length === 0) return;
+        const winner = ranked[0];
+        task.decision.confirmedWinner = winner.name;
+        saveState();
+        closeDecisionOverlay();
+        renderDumpList();
+        showToast(`'${winner.name}' 후보로 최종 확정되었습니다.`);
+      });
+    }
+
+    // 위임 클릭 이벤트
+    document.addEventListener('click', (e) => {
+      // '+ Project' 버튼
+      if (e.target.closest('#btn-open-project-modal')) {
+        openProjectModal(null);
+        return;
+      }
+
+      // AI 추천 서랍 닫기
+      if (e.target.closest('#btn-close-ai-drawer')) {
+        const drawer = document.getElementById('ai-more-drawer');
+        if (drawer) drawer.classList.add('hidden');
+        return;
+      }
+
+      // 캡처 모달 유형 선택
+      const kindBtn = e.target.closest('[data-capture-kind]');
+      if (kindBtn) {
+        captureKind = kindBtn.getAttribute('data-capture-kind') || 'task';
+        updateCaptureModalUI();
+        return;
+      }
+
+      // 캡처 모달 컬러 선택
+      const capColorBtn = e.target.closest('[data-capture-color]');
+      if (capColorBtn) {
+        captureSelectedColor = capColorBtn.getAttribute('data-capture-color') || BLOCK_SOLID_COLORS[0];
+        updateCaptureModalUI();
+        return;
+      }
+
+      // 캡처 모달 기간 단위 선택
+      const capUnitBtn = e.target.closest('[data-capture-unit]');
+      if (capUnitBtn) {
+        captureSelectedUnit = capUnitBtn.getAttribute('data-capture-unit') || 'hour';
+        const uObj = DURATION_UNITS.find((u) => u.id === captureSelectedUnit);
+        const inp = document.getElementById('capture-dur-value');
+        if (inp && uObj) inp.value = String(uObj.defaultVal);
+        updateCaptureModalUI();
+        return;
+      }
+
+      // 캡처 모달 프리셋 칩
+      const presetBtn = e.target.closest('[data-capture-preset]');
+      if (presetBtn) {
+        const inp = document.getElementById('capture-dur-value');
+        if (inp) inp.value = presetBtn.getAttribute('data-capture-preset') || '1';
+        return;
+      }
+
+      // 프로젝트 모달 기간 프리셋
+      const projPeriodBtn = e.target.closest('[data-proj-period]');
+      if (projPeriodBtn) {
+        const label = projPeriodBtn.getAttribute('data-proj-period') || '1개월';
+        projectModalSelectedPeriod = label;
+        const found = PROJECT_PERIOD_PRESETS.find((p) => p.label === label);
+        if (found) projectModalSelectedScale = found.scale;
+        renderProjectModalTheme();
+        return;
+      }
+
+      // 프로젝트 모달 컬러 선택
+      const projColorBtn = e.target.closest('[data-proj-color]');
+      if (projColorBtn) {
+        projectModalSelectedColor = projColorBtn.getAttribute('data-proj-color') || '#7c3aed';
+        renderProjectModalTheme();
+        return;
+      }
+
+      // 프로젝트 모달 표 기준 선택
+      const projScaleBtn = e.target.closest('.proj-scale-btn');
+      if (projScaleBtn) {
+        projectModalSelectedScale = projScaleBtn.getAttribute('data-scale') || 'weeks';
+        renderProjectModalTheme();
+        return;
+      }
+
+      // 공통 data-action 처리
+      const actionEl = e.target.closest('[data-action]');
+      if (!actionEl) return;
+
+      const action = actionEl.getAttribute('data-action');
+
+      if (action === 'select-project') {
+        const pid = actionEl.getAttribute('data-project-id') || 'all';
+        state.activeProjectId = pid;
+        if (pid === 'all') {
+          state.activeScale = 'hourly';
+        } else {
+          const proj = state.projects.find((p) => p.id === pid);
+          if (proj && proj.scale) {
+            state.activeScale = proj.scale;
+          }
+        }
+        saveState();
+        renderAll();
+      } else if (action === 'delete-project') {
+        const pid = actionEl.getAttribute('data-project-id');
+        const proj = state.projects.find((p) => p.id === pid);
+        if (!proj) return;
+        openConfirm(
+          `'${proj.name}' 프로젝트 삭제`,
+          '프로젝트 탭만 삭제되며, 소속된 일정과 블록은 전체 보기에 안전하게 유지됩니다.',
+          () => {
+            state.projects = state.projects.filter((p) => p.id !== pid);
+            state.tasks.forEach((t) => {
+              if (t.projectId === pid) t.projectId = 'all';
+            });
+            state.blocks.forEach((b) => {
+              if (b.projectId === pid) b.projectId = 'all';
+            });
+            if (state.activeProjectId === pid) {
+              state.activeProjectId = 'all';
+              state.activeScale = 'hourly';
+            }
+            saveState();
+            renderAll();
+            showToast(`'${proj.name}' 프로젝트가 삭제되었습니다.`);
+          }
+        );
+      } else if (action === 'select-date') {
+        state.selectedDate = actionEl.getAttribute('data-date') || '2026-12-16';
+        saveState();
+        renderDatePeriodBar();
+        renderTimeline();
+      } else if (action === 'change-scale') {
+        state.activeScale = actionEl.getAttribute('data-scale') || 'hourly';
+        saveState();
+        renderDatePeriodBar();
+        renderTimeline();
+      } else if (action === 'open-dump-empty') {
+        openCaptureModal(null, null);
+      } else if (action === 'open-decision') {
+        const tid = actionEl.getAttribute('data-task-id');
+        openDecisionOverlay(tid);
+      } else if (action === 'promote-project') {
+        const tid = actionEl.getAttribute('data-task-id');
+        openProjectModal(tid);
+      } else if (action === 'toggle-task') {
+        const tid = actionEl.getAttribute('data-task-id');
+        const task = state.tasks.find((t) => t.id === tid);
+        if (task) {
+          task.completed = !task.completed;
+          saveState();
+          renderDumpList();
+        }
+      } else if (action === 'delete-task') {
+        const tid = actionEl.getAttribute('data-task-id');
+        const task = state.tasks.find((t) => t.id === tid);
+        if (!task) return;
+        openConfirm('블록 덤프 삭제', `'${task.title}' 항목을 삭제할까요?`, () => {
+          state.tasks = state.tasks.filter((t) => t.id !== tid);
+          saveState();
+          renderDumpList();
+          showToast('블록이 삭제되었습니다.');
+        });
+      } else if (action === 'schedule-task') {
+        const tid = actionEl.getAttribute('data-task-id');
+        scheduleTaskToTimeline(tid);
+      } else if (action === 'slot-quick-add') {
+        const hAttr = actionEl.getAttribute('data-hour');
+        const sAttr = actionEl.getAttribute('data-slot-index');
+        openCaptureModal(hAttr !== null ? Number(hAttr) : null, sAttr !== null ? Number(sAttr) : null);
+      } else if (action === 'toggle-block') {
+        const bid = actionEl.getAttribute('data-block-id');
+        const block = state.blocks.find((b) => b.id === bid);
+        if (block) {
+          block.completed = !block.completed;
+          saveState();
+          renderTimeline();
+        }
+      } else if (action === 'unschedule-block') {
+        const bid = actionEl.getAttribute('data-block-id');
+        const block = state.blocks.find((b) => b.id === bid);
+        if (!block) return;
+        state.blocks = state.blocks.filter((b) => b.id !== bid);
+        state.tasks.unshift({
+          id: uid('t'),
+          title: block.title,
+          color: block.color,
+          projectId: block.projectId || 'all',
+          durUnit: 'hour',
+          durValue: Math.max(1, Math.round(block.duration || 1)),
+          duration: block.duration || 1,
+          completed: block.completed || false
+        });
+        saveState();
+        renderAll();
+        showToast('블록 덤프로 되돌렸습니다.');
+      } else if (action === 'set-score') {
+        const task = state.tasks.find((t) => t.id === state.activeDecisionTaskId);
+        if (!task || !task.decision) return;
+        const candId = actionEl.getAttribute('data-cand-id');
+        const critIdx = Number(actionEl.getAttribute('data-crit-idx'));
+        const score = Number(actionEl.getAttribute('data-score'));
+        const cand = task.decision.candidates.find((c) => c.id === candId);
+        if (cand && !isNaN(critIdx) && score >= 1 && score <= 5) {
+          cand.scores[critIdx] = score;
+          saveState();
+          renderDecisionOverlay();
+        }
+      } else if (action === 'delete-candidate') {
+        const task = state.tasks.find((t) => t.id === state.activeDecisionTaskId);
+        if (!task || !task.decision || task.decision.candidates.length <= 2) return;
+        const candId = actionEl.getAttribute('data-cand-id');
+        task.decision.candidates = task.decision.candidates.filter((c) => c.id !== candId);
+        saveState();
+        renderDecisionOverlay();
+      } else if (action === 'delete-criterion') {
+        const task = state.tasks.find((t) => t.id === state.activeDecisionTaskId);
+        if (!task || !task.decision || task.decision.criteria.length <= 1) return;
+        const critIdx = Number(actionEl.getAttribute('data-crit-idx'));
+        task.decision.criteria.splice(critIdx, 1);
+        task.decision.candidates.forEach((c) => c.scores.splice(critIdx, 1));
+        saveState();
+        renderDecisionOverlay();
+      } else if (action === 'apply-ai-criterion') {
+        const task = state.tasks.find((t) => t.id === state.activeDecisionTaskId);
+        if (!task || !task.decision) return;
+        const crit = actionEl.getAttribute('data-criterion');
+        if (crit && !task.decision.criteria.includes(crit)) {
+          task.decision.criteria.push(crit);
+          task.decision.candidates.forEach((c) => c.scores.push(3));
+          saveState();
+          renderDecisionOverlay();
+          toggleAIMoreCriteriaDrawer();
+        }
+      }
+    });
+
+    // 인라인 텍스트 편집 (후보명 / 평가 기준명 동기화)
+    document.addEventListener('change', (e) => {
+      const target = e.target;
+      if (!(target instanceof HTMLInputElement)) return;
+      const action = target.getAttribute('data-action');
+      if (!action) return;
+
+      const task = state.tasks.find((t) => t.id === state.activeDecisionTaskId);
+      if (!task || !task.decision) return;
+
+      if (action === 'edit-candidate-name') {
+        const candId = target.getAttribute('data-cand-id');
+        const cand = task.decision.candidates.find((c) => c.id === candId);
+        if (cand && target.value.trim()) {
+          cand.name = target.value.trim();
+          saveState();
+          renderDecisionOverlay();
+        }
+      } else if (action === 'edit-criterion') {
+        const critIdx = Number(target.getAttribute('data-crit-idx'));
+        if (!isNaN(critIdx) && target.value.trim()) {
+          task.decision.criteria[critIdx] = target.value.trim();
+          saveState();
+          renderDecisionOverlay();
+        }
+      }
+    });
+  }
+
+  function renderAll() {
+    renderProjectBar();
+    renderDatePeriodBar();
+    renderDumpList();
+    renderTimeline();
+  }
+
+  // =========================================================
+  // 13. 초기화 실행
+  // =========================================================
+  function init() {
+    bindEvents();
+    setupPointerInteractions();
+    renderAll();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+</script>
+</body>
+</html>
