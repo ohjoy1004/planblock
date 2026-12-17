@@ -58,9 +58,29 @@
     }
     .timeline-block {
       touch-action: none;
+      cursor: grab;
+    }
+    .timeline-block:active {
+      cursor: grabbing;
     }
     .dump-card {
       touch-action: pan-y;
+      cursor: grab;
+    }
+    .dump-card:active {
+      cursor: grabbing;
+    }
+    .dump-card-dragging {
+      opacity: 0.35;
+      transform: scale(0.97);
+    }
+    .slot-block {
+      cursor: grab;
+      touch-action: pan-y;
+    }
+    .slot-drop-active {
+      background-color: rgba(224, 242, 254, 0.85) !important;
+      box-shadow: inset 0 0 0 2px #0284c7;
     }
     #dump-list {
       -webkit-overflow-scrolling: touch;
@@ -78,35 +98,40 @@
       left: 52px;
       right: 6px;
       border-radius: 12px;
-      border: 2px dashed #475569;
-      background: rgba(15, 23, 42, 0.08);
+      border: 2px dashed #0284c7;
+      background: rgba(14, 165, 233, 0.14);
       pointer-events: none;
       z-index: 15;
+      display: flex;
+      align-items: flex-start;
+      justify-content: flex-end;
+      padding: 3px 6px;
     }
     .drag-floating {
       position: fixed;
       z-index: 1000;
       pointer-events: none;
-      transform: scale(1.03);
-      box-shadow: 0 16px 32px rgba(15, 23, 42, 0.28);
-      opacity: 0.95;
+      transform: scale(1.04) rotate(1deg);
+      box-shadow: 0 18px 36px rgba(15, 23, 42, 0.32);
+      opacity: 0.94;
+      border-radius: 12px;
     }
     .resize-zone {
       position: absolute;
       left: 0;
       right: 0;
       bottom: 0;
-      height: 16px;
+      height: 12px;
       cursor: ns-resize;
       touch-action: none;
-      z-index: 12;
+      z-index: 14;
       display: flex;
       align-items: center;
       justify-content: center;
     }
     .resize-handle {
       width: 34px;
-      height: 4px;
+      height: 3.5px;
       border-radius: 999px;
       background: rgba(255, 255, 255, 0.85);
     }
@@ -146,10 +171,10 @@
       <section class="w-[58%] flex flex-col bg-white min-h-0">
         <div class="shrink-0 px-3 py-2 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/90">
           <span id="timeline-header-title" class="text-[15px] font-extrabold text-slate-900 shrink-0">타임라인</span>
-          <span id="timeline-header-sub" class="text-xs font-bold text-slate-500 truncate">0시간 예정</span>
+          <span id="timeline-header-sub" class="text-xs font-bold text-slate-500 truncate">0분 예정</span>
         </div>
         <div id="timeline-scroll" class="flex-1 overflow-y-auto thin-scroll relative">
-          <div id="timeline-canvas" class="relative w-full"></div>
+          <div id="timeline-canvas" class="relative w-full pb-12"></div>
         </div>
       </section>
     </main>
@@ -203,23 +228,26 @@
             <div id="capture-color-picker" class="grid grid-cols-6 gap-2"></div>
           </div>
 
-          <!-- 3) 예상 기간 -->
+          <!-- 3) 예상 기간 (분 / 시 / 일 / 주 / 월 / 년 / 평생) -->
           <div>
-            <label class="block text-xs font-extrabold text-slate-600 mb-1.5">예상 기간</label>
-            <div id="capture-unit-row" class="grid grid-cols-6 gap-1 mb-2.5"></div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="text-xs font-extrabold text-slate-600">예상 기간</label>
+              <span id="capture-dur-hint" class="text-[11px] font-semibold text-slate-400">직접 입력 또는 버튼 선택</span>
+            </div>
+            <div id="capture-unit-row" class="grid grid-cols-7 gap-1 mb-2.5"></div>
 
             <!-- 숫자 스테퍼 및 빠른 프리셋 (평생 외) -->
             <div id="capture-stepper-wrap" class="space-y-2">
               <div class="flex items-center gap-2">
                 <button id="btn-dur-minus" type="button"
-                  class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-black text-lg flex items-center justify-center active:scale-95 transition">-</button>
+                  class="w-11 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-black text-base flex items-center justify-center active:scale-95 transition">-</button>
                 <div class="flex-1 flex items-center justify-center gap-1.5 bg-slate-100 border border-slate-200 rounded-xl h-10 px-3">
-                  <input id="capture-dur-value" type="number" min="1" max="999" value="1"
+                  <input id="capture-dur-value" type="number" inputmode="numeric" min="1" max="999" value="1" placeholder="숫자"
                     class="w-16 text-center bg-transparent text-[16px] font-extrabold text-slate-900 focus:outline-none" />
                   <span id="capture-dur-unit-label" class="text-sm font-bold text-slate-600">시간</span>
                 </div>
                 <button id="btn-dur-plus" type="button"
-                  class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-black text-lg flex items-center justify-center active:scale-95 transition">+</button>
+                  class="w-11 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-black text-base flex items-center justify-center active:scale-95 transition">+</button>
               </div>
               <div id="capture-preset-chips" class="flex flex-wrap gap-1.5"></div>
             </div>
@@ -252,8 +280,8 @@
           <div id="proj-promote-box" class="hidden p-3 rounded-2xl bg-slate-100 border border-slate-200">
             <div class="text-xs font-extrabold text-slate-700 mb-2">P 블록 덤프에서 프로젝트로 전환</div>
             <label class="flex items-center gap-2 cursor-pointer">
-              <input id="proj-remove-block-cb" type="checkbox" checked class="w-4 h-4 accent-slate-900 rounded cursor-pointer shrink-0" />
-              <span class="text-sm font-semibold text-slate-800">전환 후 기존 블록 덤프 항목 삭제</span>
+              <input id="proj-remove-block-cb" type="checkbox" class="w-4 h-4 accent-slate-900 rounded cursor-pointer shrink-0" />
+              <span class="text-sm font-semibold text-slate-800">전환 후 기존 블록 덤프 항목 삭제 (해제 시 새 프로젝트로 이동)</span>
             </label>
           </div>
 
@@ -402,6 +430,7 @@
   ];
 
   const DURATION_UNITS = [
+    { id: 'minute', label: '분', suffix: '분', defaultVal: 30, presets: [5, 10, 15, 20, 30, 45] },
     { id: 'hour', label: '시', suffix: '시간', defaultVal: 1, presets: [1, 2, 3, 4] },
     { id: 'day', label: '일', suffix: '일', defaultVal: 3, presets: [1, 3, 5, 7] },
     { id: 'week', label: '주', suffix: '주', defaultVal: 2, presets: [1, 2, 3, 4] },
@@ -463,10 +492,10 @@
   ];
 
   const DEFAULT_BLOCKS = [
-    { id: 'b_1', title: '아침 운동 및 스트레칭', color: '#0ea5e9', projectId: 'p_daily', date: '2026-12-16', startHour: 7.0, duration: 1.0, slotIndex: 2, durLabel: '평생', completed: true },
-    { id: 'b_2', title: '전입신고 및 인터넷 이전 신청', color: '#f97316', projectId: 'p_move', date: '2026-12-16', startHour: 9.5, duration: 1.5, slotIndex: 0, durLabel: '1.5시간', completed: false },
-    { id: 'b_3', title: '모란 스튜디오 바닥 방음 시공', color: '#10b981', projectId: 'p_studio', date: '2026-12-16', startHour: 13.0, duration: 1.5, slotIndex: 3, durLabel: '3일', completed: false },
-    { id: 'b_4', title: '거래처 미수금 및 계약 해지 정리', color: '#6366f1', projectId: 'p_biz', date: '2026-12-16', startHour: 16.0, duration: 1.0, slotIndex: 1, durLabel: '2주', completed: false }
+    { id: 'b_1', title: '아침 운동 및 스트레칭', color: '#0ea5e9', projectId: 'p_daily', date: '2026-12-16', startHour: 7.0, duration: 1.0, slotIndex: 2, durUnit: 'lifetime', durValue: 1, durLabel: '평생', completed: true },
+    { id: 'b_2', title: '전입신고 및 인터넷 이전 신청', color: '#f97316', projectId: 'p_move', date: '2026-12-16', startHour: 9.5, duration: 1.5, slotIndex: 0, durUnit: 'minute', durValue: 90, durLabel: '1시간 30분', completed: false },
+    { id: 'b_3', title: '모란 스튜디오 바닥 방음 시공', color: '#10b981', projectId: 'p_studio', date: '2026-12-16', startHour: 13.0, duration: 1.5, slotIndex: 3, durUnit: 'day', durValue: 3, durLabel: '3일', completed: false },
+    { id: 'b_4', title: '거래처 미수금 및 계약 해지 정리', color: '#6366f1', projectId: 'p_biz', date: '2026-12-16', startHour: 16.0, duration: 1.0, slotIndex: 1, durUnit: 'week', durValue: 2, durLabel: '2주', completed: false }
   ];
 
   // =========================================================
@@ -577,14 +606,48 @@
 
   function formatDurationLabel(unit, val) {
     if (unit === 'lifetime') return '평생';
-    const u = DURATION_UNITS.find((item) => item.id === unit) || DURATION_UNITS[0];
+    const u = DURATION_UNITS.find((item) => item.id === unit)
+      || DURATION_UNITS.find((item) => item.id === 'hour')
+      || DURATION_UNITS[0];
     const num = Math.max(1, Number(val) || 1);
     return num + u.suffix;
   }
 
+  function formatBlockDurationLabel(block) {
+    if (block && block.durLabel) return block.durLabel;
+    const totalMins = Math.round((Number(block && block.duration) || 1) * 60);
+    if (totalMins < 60) return `${totalMins}분`;
+    const h = Math.floor(totalMins / 60);
+    const m = totalMins % 60;
+    return m === 0 ? `${h}시간` : `${h}시간 ${m}분`;
+  }
+
+  function calcTimelineHours(unit, val) {
+    const num = Math.max(1, Number(val) || 1);
+    if (unit === 'minute') {
+      // 분 단위는 실제 시간 비율로 환산 (최소 5분, 최대 8시간)
+      return Math.min(8, Math.max(5 / 60, num / 60));
+    }
+    if (unit === 'hour') {
+      return Math.min(8, Math.max(0.5, num));
+    }
+    return 1.0;
+  }
+
+  function formatTotalDurationText(totalHoursFloat) {
+    const totalMins = Math.round((Number(totalHoursFloat) || 0) * 60);
+    if (totalMins <= 0) return '0분 예정';
+    const h = Math.floor(totalMins / 60);
+    const m = totalMins % 60;
+    if (h === 0) return `${m}분 예정`;
+    if (m === 0) return `${h}시간 예정`;
+    return `${h}시간 ${m}분 예정`;
+  }
+
   function formatHourLabel(hourFloat) {
-    const h = Math.floor(hourFloat);
-    const m = Math.round((hourFloat - h) * 60);
+    const totalMins = Math.round(hourFloat * 60);
+    const h = Math.floor(totalMins / 60);
+    const m = totalMins % 60;
     return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
   }
 
@@ -639,7 +702,6 @@
     if (parts.length !== 3 || parts.some(isNaN)) return periodLabel;
     const dt = new Date(parts[0], parts[1] - 1, parts[2]);
     dt.setDate(dt.getDate() + preset.days - 1);
-    const y = dt.getFullYear();
     const m = String(dt.getMonth() + 1).padStart(2, '0');
     const d = String(dt.getDate()).padStart(2, '0');
     return periodLabel + ' (' + startDateStr.slice(5).replace('-', '.') + ' ~ ' + m + '.' + d + ')';
@@ -668,7 +730,7 @@
       </button>
     `;
 
-    // 프로젝트 탭 목록 (개별 삭제 × 버튼 포함)
+    // 프로젝트 탭 목록 (개별 삭제 ✕ 버튼 포함)
     state.projects.forEach((proj) => {
       const active = state.activeProjectId === proj.id;
       html += `
@@ -754,7 +816,7 @@
   }
 
   // =========================================================
-  // 5. 좌측 블록 덤프 렌더링 (1컬러 카드 & 1위 후보 한 줄 표시)
+  // 5. 좌측 블록 덤프 렌더링 (프로젝트별 완벽 분리 & 드래그 핸들)
   // =========================================================
   function renderDumpList() {
     const list = document.getElementById('dump-list');
@@ -763,7 +825,7 @@
 
     const filtered = state.tasks.filter((t) => {
       if (state.activeProjectId === 'all') return true;
-      return t.projectId === state.activeProjectId || t.projectId === 'all';
+      return t.projectId === state.activeProjectId;
     });
 
     countEl.textContent = String(filtered.length);
@@ -789,12 +851,14 @@
 
       return `
         <div data-task-id="${escapeHtml(task.id)}"
-          class="dump-card solid-block p-2.5 cursor-pointer relative ${task.completed ? 'completed-block' : ''}"
+          title="길게 누르거나 오른쪽으로 드래그하여 타임라인에 배치"
+          class="dump-card solid-block p-2.5 relative ${task.completed ? 'completed-block' : ''}"
           style="background-color: ${escapeHtml(task.color || '#0ea5e9')};">
 
-          <!-- 상단 한 줄: 기간 배지 + 1위 후보 한 곳 + 액션 버튼(VS / P / ✓ / ✕) -->
+          <!-- 상단 한 줄: 드래그 점 + 기간 배지 + 1위 후보 한 곳 + 액션 버튼(VS / P / ✓ / ✕) -->
           <div class="flex items-center justify-between gap-1 mb-1.5">
             <div class="flex items-center gap-1 min-w-0 flex-1">
+              <span class="text-white/75 text-[11px] font-black leading-none shrink-0 select-none" aria-hidden="true">⋮⋮</span>
               <span class="px-1.5 py-0.5 rounded-md bg-black/20 text-white text-[10px] font-extrabold shrink-0">
                 ${escapeHtml(durText)}
               </span>
@@ -848,11 +912,59 @@
   }
 
   // =========================================================
-  // 6. 우측 타임라인 렌더링 (시간별 / 일별 / 주별(한달) / 월별)
+  // 6. 우측 타임라인 렌더링 (시간별 / 일별(7일) / 주별(5주) / 월별(6개월))
   // =========================================================
+  function getActiveSlots(scale) {
+    if (scale === 'days') {
+      return DAYS_DATA.map((d, idx) => ({
+        index: idx,
+        label: `${idx + 1}일차`,
+        sub: `12.${d.dayNum} (${d.dayName})`,
+        date: d.date
+      }));
+    }
+    if (scale === 'weeks') {
+      return [
+        { index: 0, label: '1주차', sub: '12.01 ~ 12.06' },
+        { index: 1, label: '2주차', sub: '12.07 ~ 12.13' },
+        { index: 2, label: '3주차', sub: '12.14 ~ 12.20' },
+        { index: 3, label: '4주차', sub: '12.21 ~ 12.27' },
+        { index: 4, label: '5주차', sub: '12.28 ~ 12.31' }
+      ];
+    }
+    return [
+      { index: 0, label: '1개월차', sub: '기초 세팅' },
+      { index: 1, label: '2개월차', sub: '중간 실행' },
+      { index: 2, label: '3개월차', sub: '점검 및 보완' },
+      { index: 3, label: '4개월차', sub: '심화 확장' },
+      { index: 4, label: '5개월차', sub: '안정화 단계' },
+      { index: 5, label: '6개월차', sub: '최종 마무리' }
+    ];
+  }
+
+  function getBestSlotIndex(slotCount) {
+    const safeCount = Math.max(1, slotCount);
+    const counts = new Array(safeCount).fill(0);
+    // 현재 활성 프로젝트에 해당하는 블록들의 슬롯 분포를 계산해 1일차~마지막 칸(6·7일차 포함)까지 고르게 배치
+    state.blocks.forEach((b) => {
+      if (state.activeProjectId !== 'all' && b.projectId !== state.activeProjectId) {
+        return;
+      }
+      const idx = ((Number(b.slotIndex) || 0) % safeCount + safeCount) % safeCount;
+      counts[idx]++;
+    });
+    let bestIdx = 0;
+    for (let i = 1; i < safeCount; i++) {
+      if (counts[i] < counts[bestIdx]) {
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+
   function getFilteredBlocks() {
     return state.blocks.filter((b) => {
-      if (state.activeProjectId !== 'all' && b.projectId !== state.activeProjectId && b.projectId !== 'all') {
+      if (state.activeProjectId !== 'all' && b.projectId !== state.activeProjectId) {
         return false;
       }
       if (state.activeScale === 'hourly') {
@@ -876,70 +988,76 @@
     // 1) 시간별 타임라인 (06:00 ~ 23:00)
     if (state.activeScale === 'hourly') {
       const totalHours = visibleBlocks.reduce((acc, b) => acc + (Number(b.duration) || 1), 0);
-      const formattedHours = Number.isInteger(totalHours) ? totalHours : totalHours.toFixed(1);
-      subEl.textContent = `${formattedHours}시간 예정`;
+      subEl.textContent = formatTotalDurationText(totalHours);
 
       canvas.style.height = (TOTAL_HOURS * HOUR_HEIGHT) + 'px';
 
       let html = '';
-      for (let i = 0; i < TOTAL_HOURS; i++) {
-        const hour = START_HOUR + i;
-        const top = i * HOUR_HEIGHT;
+      for (let h = START_HOUR; h <= END_HOUR; h++) {
+        const top = (h - START_HOUR) * HOUR_HEIGHT;
+        const label = String(h).padStart(2, '0') + ':00';
         html += `
-          <div data-action="slot-quick-add" data-hour="${hour}"
-            class="absolute left-0 right-0 border-b border-slate-100 flex items-start hover:bg-slate-50/80 cursor-pointer"
-            style="top:${top}px; height:${HOUR_HEIGHT}px;">
-            <span class="w-12 shrink-0 text-[11px] font-bold text-slate-400 text-right pr-2 pt-1 select-none">
-              ${String(hour).padStart(2, '0')}:00
-            </span>
-            <div class="flex-1 h-full border-l border-slate-100 relative">
-              <div class="absolute left-0 right-0 top-1/2 border-t border-dashed border-slate-100/80 pointer-events-none"></div>
-            </div>
+          <div class="absolute left-0 right-0 border-t border-slate-100" style="top:${top}px; height:${HOUR_HEIGHT}px;">
+            <span class="absolute left-2 -top-2.5 text-[10px] font-bold text-slate-400 bg-white pr-1 select-none">${label}</span>
+            <button type="button" data-action="slot-quick-add" data-hour="${h}"
+              title="${label}에 빠른 추가"
+              class="absolute left-[48px] right-0 top-0 bottom-0 hover:bg-sky-50/55 transition-colors cursor-pointer"></button>
+            <div class="pointer-events-none absolute left-[48px] right-0 border-t border-dashed border-slate-100" style="top:${HOUR_HEIGHT / 2}px;"></div>
           </div>
         `;
       }
 
-      // 고스트 드롭 인디케이터용 컨테이너
-      html += `<div id="timeline-ghost" class="ghost-block hidden"></div>`;
-
-      // 일정 블록 렌더링
       visibleBlocks.forEach((b) => {
-        const top = (b.startHour - START_HOUR) * HOUR_HEIGHT + 2;
-        const height = Math.max(28, b.duration * HOUR_HEIGHT - 4);
-        const endHour = b.startHour + b.duration;
-        const timeRange = `${formatHourLabel(b.startHour)} - ${formatHourLabel(endHour)}`;
+        const startH = Math.max(START_HOUR, Math.min(END_HOUR + 0.75, Number(b.startHour) || START_HOUR));
+        const dur = Math.max(5 / 60, Number(b.duration) || 1);
+        const top = (startH - START_HOUR) * HOUR_HEIGHT + 1;
+        const height = Math.max(28, dur * HOUR_HEIGHT - 2);
+        const isCompact = height < 46;
+        const durText = formatBlockDurationLabel(b);
+        const timeRange = formatHourLabel(startH);
 
         html += `
           <div data-block-id="${escapeHtml(b.id)}"
-            class="timeline-block solid-block absolute left-[52px] right-1.5 px-2.5 py-1.5 flex flex-col justify-between overflow-hidden cursor-grab ${
-              b.completed ? 'completed-block' : ''
-            }"
-            style="top:${top}px; height:${height}px; background-color:${escapeHtml(b.color || '#0ea5e9')}; z-index:10;">
-            <div class="flex items-start justify-between gap-1 min-w-0">
-              <div class="min-w-0 flex-1">
-                <div class="block-title text-xs sm:text-[13px] font-extrabold leading-tight truncate">
-                  ${escapeHtml(b.title)}
-                </div>
-                ${
-                  height >= 42
-                    ? `<div class="text-[10px] font-bold text-white/85 mt-0.5 truncate">${escapeHtml(timeRange)}${b.durLabel ? ' · ' + escapeHtml(b.durLabel) : ''}</div>`
-                    : ''
-                }
-              </div>
-              <div class="flex items-center gap-1 shrink-0">
-                <button type="button" data-action="toggle-block" data-block-id="${escapeHtml(b.id)}"
-                  title="완료"
-                  class="w-5 h-5 rounded-md bg-black/20 hover:bg-black/35 text-white text-[10px] font-black flex items-center justify-center">
-                  ✓
-                </button>
-                <button type="button" data-action="unschedule-block" data-block-id="${escapeHtml(b.id)}"
-                  title="블록 덤프로 되돌리기"
-                  class="w-5 h-5 rounded-md bg-black/20 hover:bg-black/35 text-white text-[10px] font-black flex items-center justify-center">
-                  ↩
-                </button>
-              </div>
-            </div>
-            <div class="resize-zone" data-resize-block-id="${escapeHtml(b.id)}">
+            class="timeline-block solid-block absolute left-[52px] right-1.5 z-10 overflow-hidden flex flex-col justify-between ${b.completed ? 'completed-block' : ''}"
+            style="top:${top}px; height:${height}px; background-color:${escapeHtml(b.color || '#0ea5e9')}; padding:${isCompact ? '2px 7px 6px 7px' : '5px 8px 11px 8px'};">
+            ${
+              isCompact
+                ? `
+                  <div class="flex items-center justify-between gap-1 h-full min-w-0">
+                    <div class="flex items-center gap-1 min-w-0 flex-1">
+                      <span class="px-1 py-0.5 rounded bg-black/20 text-[9px] font-extrabold shrink-0">${escapeHtml(timeRange)}</span>
+                      <span class="block-title text-[11px] font-extrabold truncate">${escapeHtml(b.title)}</span>
+                      <span class="block-dur-badge text-[9px] font-bold opacity-85 shrink-0">${escapeHtml(durText)}</span>
+                    </div>
+                    <div class="flex items-center gap-0.5 shrink-0 relative z-20">
+                      <button type="button" data-action="toggle-block" data-block-id="${escapeHtml(b.id)}"
+                        title="완료 표시"
+                        class="w-4 h-4 rounded bg-black/20 hover:bg-black/35 text-white text-[9px] font-black flex items-center justify-center">✓</button>
+                      <button type="button" data-action="unschedule-block" data-block-id="${escapeHtml(b.id)}"
+                        title="블록 덤프로 되돌리기"
+                        class="w-4 h-4 rounded bg-black/20 hover:bg-black/35 text-white text-[9px] font-black flex items-center justify-center">↩</button>
+                    </div>
+                  </div>
+                `
+                : `
+                  <div class="flex items-center justify-between gap-1">
+                    <div class="flex items-center gap-1 min-w-0">
+                      <span class="block-time-badge px-1.5 py-0.5 rounded bg-black/20 text-[10px] font-extrabold shrink-0">${escapeHtml(timeRange)}</span>
+                      <span class="block-dur-badge px-1.5 py-0.5 rounded bg-white/20 text-[10px] font-extrabold shrink-0">${escapeHtml(durText)}</span>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0 relative z-20">
+                      <button type="button" data-action="toggle-block" data-block-id="${escapeHtml(b.id)}"
+                        title="완료 표시"
+                        class="w-5 h-5 rounded-md bg-black/20 hover:bg-black/35 text-white text-[10px] font-black flex items-center justify-center">✓</button>
+                      <button type="button" data-action="unschedule-block" data-block-id="${escapeHtml(b.id)}"
+                        title="블록 덤프로 되돌리기"
+                        class="w-5 h-5 rounded-md bg-black/20 hover:bg-black/35 text-white text-[10px] font-black flex items-center justify-center">↩</button>
+                    </div>
+                  </div>
+                  <div class="block-title text-[12px] sm:text-[13px] font-extrabold leading-tight truncate mt-0.5">${escapeHtml(b.title)}</div>
+                `
+            }
+            <div class="resize-zone" data-resize-block-id="${escapeHtml(b.id)}" title="아래로 끌어 시간 조절">
               <div class="resize-handle"></div>
             </div>
           </div>
@@ -950,118 +1068,590 @@
       return;
     }
 
-    // 2) 일별 / 주별(한달) / 월별 표 모드
+    // 2) 일별(7일) / 주별(5주) / 월별(6개월) 슬롯 타임라인
+    const slots = getActiveSlots(state.activeScale);
+    subEl.textContent = `${visibleBlocks.length}개 배치 · ${slots.length}칸`;
     canvas.style.height = 'auto';
-    let slots = [];
-    if (state.activeScale === 'days') {
-      slots = DAYS_DATA.map((d, idx) => ({
-        index: idx,
-        label: `${idx + 1}일차`,
-        sub: `12.${d.dayNum} (${d.dayName})`
-      }));
-      subEl.textContent = `7일 기준 · ${visibleBlocks.length}개 블록`;
-    } else if (state.activeScale === 'weeks') {
-      slots = [
-        { index: 0, label: '1주차', sub: '12.01 ~ 12.06' },
-        { index: 1, label: '2주차', sub: '12.07 ~ 12.13' },
-        { index: 2, label: '3주차', sub: '12.14 ~ 12.20' },
-        { index: 3, label: '4주차', sub: '12.21 ~ 12.27' },
-        { index: 4, label: '5주차', sub: '12.28 ~ 12.31' }
-      ];
-      subEl.textContent = `한 달(5주) 기준 · ${visibleBlocks.length}개 블록`;
-    } else {
-      slots = [
-        { index: 0, label: '1개월차', sub: '기초 세팅' },
-        { index: 1, label: '2개월차', sub: '중간 실행' },
-        { index: 2, label: '3개월차', sub: '점검 및 보완' },
-        { index: 3, label: '4개월차', sub: '심화 확장' },
-        { index: 4, label: '5개월차', sub: '안정화 단계' },
-        { index: 5, label: '6개월차', sub: '최종 마무리' }
-      ];
-      subEl.textContent = `월별 기준 · ${visibleBlocks.length}개 블록`;
-    }
 
-    let slotHtml = `<div class="divide-y divide-slate-200">`;
-    slots.forEach((slot) => {
-      const slotBlocks = visibleBlocks.filter((b) => (Number(b.slotIndex) || 0) % slots.length === slot.index);
-      slotHtml += `
-        <div class="p-2.5 min-h-[84px] flex gap-2.5 hover:bg-slate-50/70 transition">
-          <div class="w-16 shrink-0 pt-0.5">
-            <div class="text-xs font-black text-slate-900">${escapeHtml(slot.label)}</div>
-            <div class="text-[10px] font-bold text-slate-400 mt-0.5">${escapeHtml(slot.sub)}</div>
+    canvas.innerHTML = `<div class="p-2.5 space-y-2.5 pb-14">${slots.map((slot) => {
+      const slotBlocks = visibleBlocks.filter((b) => {
+        const normalized = ((Number(b.slotIndex) || 0) % slots.length + slots.length) % slots.length;
+        return normalized === slot.index;
+      });
+      return `
+        <div data-slot-drop="${slot.index}"
+          class="rounded-2xl border border-slate-200 bg-slate-50/75 p-2 transition-colors min-h-[76px]">
+          <div class="flex items-center justify-between gap-2 mb-1.5 px-1">
+            <div class="flex items-baseline gap-1.5 min-w-0">
+              <span class="text-xs sm:text-[13px] font-black text-slate-900 shrink-0">${escapeHtml(slot.label)}</span>
+              <span class="text-[11px] font-semibold text-slate-400 truncate">${escapeHtml(slot.sub)}</span>
+            </div>
             <button type="button" data-action="slot-quick-add" data-slot-index="${slot.index}"
-              class="mt-1.5 px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-extrabold">
+              class="shrink-0 px-2 py-0.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-[10px] font-extrabold">
               + 추가
             </button>
           </div>
-          <div class="flex-1 space-y-1.5">
+          <div class="space-y-1.5">
             ${
               slotBlocks.length === 0
-                ? `<div data-action="slot-quick-add" data-slot-index="${slot.index}"
-                    class="h-14 rounded-xl border border-dashed border-slate-200 flex items-center justify-center text-[11px] font-bold text-slate-400 cursor-pointer hover:border-slate-300">
-                    비어 있음 (탭하여 일정 추가)
-                  </div>`
-                : slotBlocks.map((b) => `
-                  <div class="solid-block px-2.5 py-2 flex items-center justify-between gap-2 ${b.completed ? 'completed-block' : ''}"
-                    style="background-color:${escapeHtml(b.color || '#0ea5e9')};">
-                    <div class="min-w-0 flex-1">
-                      <div class="block-title text-xs sm:text-[13px] font-extrabold truncate">${escapeHtml(b.title)}</div>
-                      ${b.durLabel ? `<div class="text-[10px] font-bold text-white/85">${escapeHtml(b.durLabel)}</div>` : ''}
-                    </div>
-                    <div class="flex items-center gap-1 shrink-0">
-                      <button type="button" data-action="toggle-block" data-block-id="${escapeHtml(b.id)}"
-                        class="w-5 h-5 rounded-md bg-black/20 hover:bg-black/35 text-white text-[10px] font-black flex items-center justify-center">
-                        ✓
-                      </button>
-                      <button type="button" data-action="unschedule-block" data-block-id="${escapeHtml(b.id)}"
-                        class="w-5 h-5 rounded-md bg-black/20 hover:bg-black/35 text-white text-[10px] font-black flex items-center justify-center">
-                        ↩
-                      </button>
-                    </div>
-                  </div>
-                `).join('')
+                ? `<div class="text-[11px] font-semibold text-slate-400 text-center py-2.5 border border-dashed border-slate-200 rounded-xl bg-white/60">이곳으로 드래그하거나 + 추가</div>`
+                : slotBlocks.map((b) => {
+                    const durText = formatBlockDurationLabel(b);
+                    return `
+                      <div data-block-id="${escapeHtml(b.id)}" data-slot-index="${slot.index}"
+                        class="slot-block solid-block px-2.5 py-2 flex items-center justify-between gap-1.5 ${b.completed ? 'completed-block' : ''}"
+                        style="background-color:${escapeHtml(b.color || '#0ea5e9')};">
+                        <div class="min-w-0 flex-1 flex items-center gap-1.5">
+                          <span class="text-white/75 text-[10px] font-black shrink-0 select-none" aria-hidden="true">⋮⋮</span>
+                          <span class="px-1.5 py-0.5 rounded-md bg-black/20 text-white text-[10px] font-extrabold shrink-0">${escapeHtml(durText)}</span>
+                          <span class="block-title text-xs sm:text-[13px] font-extrabold truncate">${escapeHtml(b.title)}</span>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                          <button type="button" data-action="toggle-block" data-block-id="${escapeHtml(b.id)}"
+                            title="완료 표시"
+                            class="w-5 h-5 rounded-md bg-black/20 hover:bg-black/35 text-white text-[10px] font-black flex items-center justify-center">✓</button>
+                          <button type="button" data-action="unschedule-block" data-block-id="${escapeHtml(b.id)}"
+                            title="블록 덤프로 되돌리기"
+                            class="w-5 h-5 rounded-md bg-black/20 hover:bg-black/35 text-white text-[10px] font-black flex items-center justify-center">↩</button>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')
             }
           </div>
         </div>
       `;
-    });
-    slotHtml += `</div>`;
-    canvas.innerHTML = slotHtml;
+    }).join('')}</div>`;
   }
 
   // =========================================================
-  // 7. 블록 덤프 추가 모달 (일반 할 일 & 결정해야 할 일)
+  // 7. 배치 & 포인터 드래그 앤 드롭 / 리사이즈 인터랙션
   // =========================================================
-  function openCaptureModal(presetHour, presetSlotIndex) {
-    capturePresetHour = typeof presetHour === 'number' ? presetHour : null;
-    capturePresetSlotIndex = typeof presetSlotIndex === 'number' ? presetSlotIndex : null;
-    captureKind = 'task';
-    captureSelectedColor = BLOCK_SOLID_COLORS[0];
-    captureSelectedUnit = 'hour';
+  function findNextAvailableHour(duration, dateStr) {
+    const targetDate = dateStr || state.selectedDate;
+    const dayBlocks = state.blocks.filter((b) => {
+      if (state.activeProjectId !== 'all' && b.projectId !== state.activeProjectId) return false;
+      return b.date === targetDate;
+    });
+    const maxStart = END_HOUR + 1 - duration;
+    const ranges = [
+      { from: 8.0, to: maxStart },
+      { from: START_HOUR, to: Math.min(8.0, maxStart) }
+    ];
+    for (let r = 0; r < ranges.length; r++) {
+      for (let h = ranges[r].from; h <= ranges[r].to + 0.001; h += 0.25) {
+        const end = h + duration;
+        const overlaps = dayBlocks.some((b) => {
+          const bStart = Number(b.startHour) || START_HOUR;
+          const bEnd = bStart + (Number(b.duration) || 1);
+          return h < bEnd - 0.01 && end > bStart + 0.01;
+        });
+        if (!overlaps) {
+          return Math.round(h * 4) / 4;
+        }
+      }
+    }
+    return 9.0;
+  }
 
-    const modalTitle = document.getElementById('capture-modal-title');
-    if (modalTitle) {
-      modalTitle.textContent = (capturePresetHour !== null || capturePresetSlotIndex !== null)
-        ? '타임라인에 바로 추가'
-        : '블록 덤프 추가';
+  function scheduleTaskToTimeline(taskId, opts) {
+    const options = opts || {};
+    const taskIdx = state.tasks.findIndex((t) => t.id === taskId);
+    if (taskIdx === -1) return;
+    const task = state.tasks[taskIdx];
+
+    const unit = task.durUnit || 'hour';
+    const val = Number(task.durValue || task.duration || 1);
+    const duration = calcTimelineHours(unit, val);
+    const durLabel = formatDurationLabel(unit, val);
+
+    const activeSlots = getActiveSlots(state.activeScale === 'hourly' ? 'days' : state.activeScale);
+    let startHour = 9.0;
+    let slotIndex = 0;
+    let targetDate = state.selectedDate;
+
+    if (state.activeScale === 'hourly') {
+      if (typeof options.startHour === 'number' && !isNaN(options.startHour)) {
+        startHour = Math.max(START_HOUR, Math.min(END_HOUR + 1 - duration, options.startHour));
+      } else {
+        startHour = findNextAvailableHour(duration, targetDate);
+      }
+      slotIndex = getBestSlotIndex(7);
+    } else {
+      if (typeof options.slotIndex === 'number' && !isNaN(options.slotIndex)) {
+        slotIndex = Math.max(0, Math.min(activeSlots.length - 1, options.slotIndex));
+      } else {
+        slotIndex = getBestSlotIndex(activeSlots.length);
+      }
+      const chosenSlot = activeSlots[slotIndex];
+      if (chosenSlot && chosenSlot.date) {
+        targetDate = chosenSlot.date;
+      }
+      startHour = findNextAvailableHour(duration, targetDate);
     }
 
-    const titleInput = document.getElementById('capture-title');
-    const candInput = document.getElementById('capture-candidates');
+    const block = {
+      id: uid('b'),
+      title: task.title,
+      color: task.color || '#0ea5e9',
+      projectId: task.projectId || (state.activeProjectId !== 'all' ? state.activeProjectId : 'all'),
+      date: targetDate,
+      startHour: startHour,
+      duration: duration,
+      slotIndex: slotIndex,
+      durUnit: unit,
+      durValue: val,
+      durLabel: durLabel,
+      completed: Boolean(task.completed),
+      decision: task.decision || null
+    };
+
+    state.tasks.splice(taskIdx, 1);
+    state.blocks.push(block);
+    saveState();
+    renderAll();
+
+    if (state.activeScale === 'hourly') {
+      showToast(`${formatHourLabel(startHour)} 타임라인에 배치되었습니다.`);
+    } else {
+      const slotName = activeSlots[slotIndex] ? activeSlots[slotIndex].label : `${slotIndex + 1}번째 칸`;
+      showToast(`${slotName}에 배치되었습니다.`);
+    }
+  }
+
+  function setupPointerInteractions() {
+    let dragCtx = null;
+    let longPressTimer = null;
+    let autoScrollRaf = null;
+    let lastClientX = 0;
+    let lastClientY = 0;
+    let activeGhostEl = null;
+    let activeFloatingEl = null;
+    let activeHoverSlotEl = null;
+
+    function stopAutoScroll() {
+      if (autoScrollRaf !== null) {
+        cancelAnimationFrame(autoScrollRaf);
+        autoScrollRaf = null;
+      }
+    }
+
+    function clearDropHighlights() {
+      if (activeGhostEl && activeGhostEl.parentNode) {
+        activeGhostEl.parentNode.removeChild(activeGhostEl);
+      }
+      activeGhostEl = null;
+      if (activeHoverSlotEl) {
+        activeHoverSlotEl.classList.remove('slot-drop-active');
+        activeHoverSlotEl = null;
+      }
+    }
+
+    function clearFloatingClone() {
+      if (activeFloatingEl && activeFloatingEl.parentNode) {
+        activeFloatingEl.parentNode.removeChild(activeFloatingEl);
+      }
+      activeFloatingEl = null;
+    }
+
+    function cleanupDrag() {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+      stopAutoScroll();
+      clearDropHighlights();
+      clearFloatingClone();
+      if (dragCtx && dragCtx.originEl) {
+        dragCtx.originEl.classList.remove('dump-card-dragging');
+      }
+      document.body.style.cursor = '';
+      dragCtx = null;
+    }
+
+    function createFloatingClone(originEl, x, y) {
+      clearFloatingClone();
+      const rect = originEl.getBoundingClientRect();
+      const clone = originEl.cloneNode(true);
+      clone.classList.remove('dump-card-dragging');
+      clone.classList.add('drag-floating');
+      const width = Math.min(220, Math.max(140, rect.width));
+      clone.style.width = width + 'px';
+      clone.style.left = (x - width / 2) + 'px';
+      clone.style.top = (y - 24) + 'px';
+      document.body.appendChild(clone);
+      activeFloatingEl = clone;
+    }
+
+    function updateHourlyGhost(clientX, clientY, durationHours, durLabel) {
+      const scrollEl = document.getElementById('timeline-scroll');
+      const canvasEl = document.getElementById('timeline-canvas');
+      if (!scrollEl || !canvasEl) return null;
+
+      const sRect = scrollEl.getBoundingClientRect();
+      if (clientX < sRect.left || clientX > sRect.right || clientY < sRect.top || clientY > sRect.bottom) {
+        clearDropHighlights();
+        return null;
+      }
+
+      const cRect = canvasEl.getBoundingClientRect();
+      const rawHour = START_HOUR + (clientY - cRect.top) / HOUR_HEIGHT;
+      const snapped = Math.round(rawHour * 4) / 4;
+      const clampedStart = Math.max(START_HOUR, Math.min(END_HOUR + 1 - durationHours, snapped));
+
+      if (!activeGhostEl) {
+        activeGhostEl = document.createElement('div');
+        activeGhostEl.className = 'ghost-block';
+        canvasEl.appendChild(activeGhostEl);
+      }
+      activeGhostEl.style.top = ((clampedStart - START_HOUR) * HOUR_HEIGHT + 1) + 'px';
+      activeGhostEl.style.height = Math.max(28, durationHours * HOUR_HEIGHT - 2) + 'px';
+      activeGhostEl.innerHTML = `<span class="px-1.5 py-0.5 rounded bg-sky-600 text-white text-[10px] font-extrabold shadow-sm">${formatHourLabel(clampedStart)} · ${escapeHtml(durLabel)}</span>`;
+      return clampedStart;
+    }
+
+    function updateSlotHighlight(clientX, clientY) {
+      const scrollEl = document.getElementById('timeline-scroll');
+      if (!scrollEl) return null;
+      const sRect = scrollEl.getBoundingClientRect();
+      if (clientX < sRect.left || clientX > sRect.right || clientY < sRect.top || clientY > sRect.bottom) {
+        clearDropHighlights();
+        return null;
+      }
+
+      const elems = document.elementsFromPoint(clientX, clientY);
+      const slotEl = elems.find((el) => el.hasAttribute && el.hasAttribute('data-slot-drop')) || null;
+      if (activeHoverSlotEl && activeHoverSlotEl !== slotEl) {
+        activeHoverSlotEl.classList.remove('slot-drop-active');
+      }
+      if (slotEl) {
+        slotEl.classList.add('slot-drop-active');
+        activeHoverSlotEl = slotEl;
+        return Number(slotEl.getAttribute('data-slot-drop'));
+      }
+      activeHoverSlotEl = null;
+      return null;
+    }
+
+    function tickAutoScroll() {
+      if (!dragCtx || !dragCtx.active) {
+        stopAutoScroll();
+        return;
+      }
+      const scrollEl = document.getElementById('timeline-scroll');
+      if (scrollEl) {
+        const r = scrollEl.getBoundingClientRect();
+        if (lastClientX >= r.left - 20 && lastClientX <= r.right + 20) {
+          const edge = 56;
+          if (lastClientY < r.top + edge && lastClientY > r.top - 30) {
+            scrollEl.scrollTop -= 9;
+          } else if (lastClientY > r.bottom - edge && lastClientY < r.bottom + 30) {
+            scrollEl.scrollTop += 9;
+          }
+        }
+        // 스크롤 이동 후 하이라이트 재계산
+        if (dragCtx.type === 'dump' || dragCtx.type === 'slot-move') {
+          if (state.activeScale === 'hourly' && dragCtx.type === 'dump') {
+            dragCtx.targetHour = updateHourlyGhost(lastClientX, lastClientY, dragCtx.duration, dragCtx.durLabel);
+          } else if (state.activeScale !== 'hourly') {
+            dragCtx.targetSlot = updateSlotHighlight(lastClientX, lastClientY);
+          }
+        }
+      }
+      autoScrollRaf = requestAnimationFrame(tickAutoScroll);
+    }
+
+    function activateDrag() {
+      if (!dragCtx || dragCtx.active) return;
+      dragCtx.active = true;
+      dragCtx.originEl.classList.add('dump-card-dragging');
+      document.body.style.cursor = 'grabbing';
+      if (dragCtx.type === 'dump' || dragCtx.type === 'slot-move') {
+        createFloatingClone(dragCtx.originEl, lastClientX, lastClientY);
+        if (state.activeScale === 'hourly' && dragCtx.type === 'dump') {
+          dragCtx.targetHour = updateHourlyGhost(lastClientX, lastClientY, dragCtx.duration, dragCtx.durLabel);
+        } else if (state.activeScale !== 'hourly') {
+          dragCtx.targetSlot = updateSlotHighlight(lastClientX, lastClientY);
+        }
+        autoScrollRaf = requestAnimationFrame(tickAutoScroll);
+      }
+    }
+
+    document.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      // 버튼이나 입력창 클릭은 드래그에서 제외
+      if (e.target.closest('button, input, textarea, select, label')) return;
+
+      lastClientX = e.clientX;
+      lastClientY = e.clientY;
+
+      // 1) 시간별 블록 하단 리사이즈 핸들
+      const resizeZone = e.target.closest('.resize-zone');
+      if (resizeZone) {
+        const bid = resizeZone.getAttribute('data-resize-block-id');
+        const block = state.blocks.find((b) => b.id === bid);
+        const blockEl = resizeZone.closest('.timeline-block');
+        if (!block || !blockEl) return;
+        e.preventDefault();
+        dragCtx = {
+          type: 'resize',
+          active: true,
+          pointerId: e.pointerId,
+          block: block,
+          blockEl: blockEl,
+          startY: e.clientY,
+          originDuration: Number(block.duration) || 1
+        };
+        document.body.style.cursor = 'ns-resize';
+        return;
+      }
+
+      // 2) 시간별 블록 세로 이동
+      const timeBlock = e.target.closest('.timeline-block');
+      if (timeBlock) {
+        const bid = timeBlock.getAttribute('data-block-id');
+        const block = state.blocks.find((b) => b.id === bid);
+        if (!block) return;
+        dragCtx = {
+          type: 'hourly-move',
+          active: false,
+          pointerId: e.pointerId,
+          block: block,
+          blockEl: timeBlock,
+          startX: e.clientX,
+          startY: e.clientY,
+          originStartHour: Number(block.startHour) || START_HOUR
+        };
+        return;
+      }
+
+      // 3) 슬롯형(일/주/월) 기존 블록 칸 간 이동
+      const slotBlock = e.target.closest('.slot-block');
+      if (slotBlock) {
+        const bid = slotBlock.getAttribute('data-block-id');
+        const block = state.blocks.find((b) => b.id === bid);
+        if (!block) return;
+        dragCtx = {
+          type: 'slot-move',
+          active: false,
+          pointerId: e.pointerId,
+          block: block,
+          originEl: slotBlock,
+          startX: e.clientX,
+          startY: e.clientY,
+          targetSlot: Number(slotBlock.getAttribute('data-slot-index'))
+        };
+        if (e.pointerType !== 'mouse') {
+          longPressTimer = setTimeout(() => {
+            if (dragCtx && dragCtx.type === 'slot-move') activateDrag();
+          }, 220);
+        }
+        return;
+      }
+
+      // 4) 좌측 블록 덤프 카드 → 우측 타임라인 드래그
+      const dumpCard = e.target.closest('.dump-card');
+      if (dumpCard) {
+        const tid = dumpCard.getAttribute('data-task-id');
+        const task = state.tasks.find((t) => t.id === tid);
+        if (!task) return;
+        const unit = task.durUnit || 'hour';
+        const val = Number(task.durValue || task.duration || 1);
+        dragCtx = {
+          type: 'dump',
+          active: false,
+          pointerId: e.pointerId,
+          task: task,
+          originEl: dumpCard,
+          duration: calcTimelineHours(unit, val),
+          durLabel: formatDurationLabel(unit, val),
+          startX: e.clientX,
+          startY: e.clientY,
+          targetHour: null,
+          targetSlot: null
+        };
+        if (e.pointerType !== 'mouse') {
+          longPressTimer = setTimeout(() => {
+            if (dragCtx && dragCtx.type === 'dump') activateDrag();
+          }, 220);
+        }
+      }
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!dragCtx || e.pointerId !== dragCtx.pointerId) return;
+      lastClientX = e.clientX;
+      lastClientY = e.clientY;
+
+      if (dragCtx.type === 'resize') {
+        e.preventDefault();
+        const deltaH = (e.clientY - dragCtx.startY) / HOUR_HEIGHT;
+        const maxDur = Math.max(0.25, END_HOUR + 1 - (Number(dragCtx.block.startHour) || START_HOUR));
+        const snapped = Math.round((dragCtx.originDuration + deltaH) * 4) / 4;
+        const newDur = Math.max(0.25, Math.min(maxDur, snapped));
+        dragCtx.newDuration = newDur;
+        dragCtx.blockEl.style.height = Math.max(28, newDur * HOUR_HEIGHT - 2) + 'px';
+
+        const durBadge = dragCtx.blockEl.querySelector('.block-dur-badge');
+        if (durBadge) {
+          const mins = Math.round(newDur * 60);
+          const h = Math.floor(mins / 60);
+          const m = mins % 60;
+          durBadge.textContent = h === 0 ? `${m}분` : (m === 0 ? `${h}시간` : `${h}시간 ${m}분`);
+        }
+        return;
+      }
+
+      if (dragCtx.type === 'hourly-move') {
+        const dy = e.clientY - dragCtx.startY;
+        if (!dragCtx.active && Math.abs(dy) > 4) {
+          dragCtx.active = true;
+          document.body.style.cursor = 'grabbing';
+          autoScrollRaf = requestAnimationFrame(tickAutoScroll);
+        }
+        if (!dragCtx.active) return;
+        e.preventDefault();
+        const dur = Number(dragCtx.block.duration) || 1;
+        const rawStart = dragCtx.originStartHour + dy / HOUR_HEIGHT;
+        const snapped = Math.round(rawStart * 4) / 4;
+        const newStart = Math.max(START_HOUR, Math.min(END_HOUR + 1 - dur, snapped));
+        dragCtx.newStartHour = newStart;
+        dragCtx.blockEl.style.top = ((newStart - START_HOUR) * HOUR_HEIGHT + 1) + 'px';
+        const timeBadge = dragCtx.blockEl.querySelector('.block-time-badge');
+        if (timeBadge) timeBadge.textContent = formatHourLabel(newStart);
+        return;
+      }
+
+      if (dragCtx.type === 'dump' || dragCtx.type === 'slot-move') {
+        const dx = e.clientX - dragCtx.startX;
+        const dy = e.clientY - dragCtx.startY;
+
+        if (!dragCtx.active) {
+          if (e.pointerType === 'mouse') {
+            if (Math.hypot(dx, dy) > 6) activateDrag();
+          } else {
+            // 터치: 세로 스크롤 중이면 드래그 취소, 우측으로 밀면 즉시 드래그 활성화
+            if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
+              cleanupDrag();
+              return;
+            }
+            if ((dragCtx.type === 'dump' && dx > 12 && Math.abs(dx) > Math.abs(dy) * 1.1) || Math.abs(dx) > 18) {
+              clearTimeout(longPressTimer);
+              activateDrag();
+            }
+          }
+          if (!dragCtx || !dragCtx.active) return;
+        }
+
+        e.preventDefault();
+        if (activeFloatingEl) {
+          const w = activeFloatingEl.offsetWidth || 160;
+          activeFloatingEl.style.left = (e.clientX - w / 2) + 'px';
+          activeFloatingEl.style.top = (e.clientY - 24) + 'px';
+        }
+        if (dragCtx.type === 'dump' && state.activeScale === 'hourly') {
+          dragCtx.targetHour = updateHourlyGhost(e.clientX, e.clientY, dragCtx.duration, dragCtx.durLabel);
+        } else {
+          dragCtx.targetSlot = updateSlotHighlight(e.clientX, e.clientY);
+        }
+      }
+    }, { passive: false });
+
+    function finishPointer(e) {
+      if (!dragCtx || (e && e.pointerId !== undefined && e.pointerId !== dragCtx.pointerId)) return;
+      const ctx = dragCtx;
+      cleanupDrag();
+
+      if (!ctx.active) return;
+
+      if (ctx.type === 'resize' && typeof ctx.newDuration === 'number') {
+        ctx.block.duration = ctx.newDuration;
+        const mins = Math.round(ctx.newDuration * 60);
+        if (mins % 60 === 0) {
+          ctx.block.durUnit = 'hour';
+          ctx.block.durValue = Math.max(1, mins / 60);
+          ctx.block.durLabel = `${ctx.block.durValue}시간`;
+        } else if (mins < 60) {
+          ctx.block.durUnit = 'minute';
+          ctx.block.durValue = Math.max(5, mins);
+          ctx.block.durLabel = `${mins}분`;
+        } else {
+          ctx.block.durUnit = 'minute';
+          ctx.block.durValue = mins;
+          ctx.block.durLabel = `${Math.floor(mins / 60)}시간 ${mins % 60}분`;
+        }
+        saveState();
+        renderTimeline();
+        showToast(`시간이 ${ctx.block.durLabel}으로 변경되었습니다.`);
+      } else if (ctx.type === 'hourly-move' && typeof ctx.newStartHour === 'number') {
+        ctx.block.startHour = ctx.newStartHour;
+        saveState();
+        renderTimeline();
+        showToast(`${formatHourLabel(ctx.newStartHour)}으로 이동되었습니다.`);
+      } else if (ctx.type === 'slot-move' && typeof ctx.targetSlot === 'number' && !isNaN(ctx.targetSlot)) {
+        const slots = getActiveSlots(state.activeScale);
+        if (ctx.targetSlot >= 0 && ctx.targetSlot < slots.length) {
+          ctx.block.slotIndex = ctx.targetSlot;
+          if (slots[ctx.targetSlot].date) {
+            ctx.block.date = slots[ctx.targetSlot].date;
+          }
+          saveState();
+          renderTimeline();
+          showToast(`${slots[ctx.targetSlot].label}로 이동되었습니다.`);
+        }
+      } else if (ctx.type === 'dump') {
+        if (state.activeScale === 'hourly' && typeof ctx.targetHour === 'number' && !isNaN(ctx.targetHour)) {
+          scheduleTaskToTimeline(ctx.task.id, { startHour: ctx.targetHour });
+        } else if (state.activeScale !== 'hourly' && typeof ctx.targetSlot === 'number' && !isNaN(ctx.targetSlot)) {
+          scheduleTaskToTimeline(ctx.task.id, { slotIndex: ctx.targetSlot });
+        }
+      }
+    }
+
+    window.addEventListener('pointerup', finishPointer);
+    window.addEventListener('pointercancel', cleanupDrag);
+  }
+
+  // =========================================================
+  // 8. 블록 덤프 / 빠른 추가 모달 (분 단위 직접 입력 지원)
+  // =========================================================
+  function openCaptureModal(presetHour, presetSlotIndex) {
+    capturePresetHour = (typeof presetHour === 'number' && !isNaN(presetHour)) ? presetHour : null;
+    capturePresetSlotIndex = (typeof presetSlotIndex === 'number' && !isNaN(presetSlotIndex)) ? presetSlotIndex : null;
+    captureKind = 'task';
+
+    const proj = getActiveProject();
+    captureSelectedColor = proj ? proj.color : BLOCK_SOLID_COLORS[0];
+    captureSelectedUnit = 'hour';
+
+    const titleEl = document.getElementById('capture-modal-title');
+    if (titleEl) {
+      if (capturePresetHour !== null) {
+        titleEl.textContent = `${formatHourLabel(capturePresetHour)} 일정 추가`;
+      } else if (capturePresetSlotIndex !== null) {
+        const slots = getActiveSlots(state.activeScale);
+        const s = slots[capturePresetSlotIndex];
+        titleEl.textContent = `${s ? s.label : '일정'} 추가`;
+      } else {
+        titleEl.textContent = '블록 덤프 추가';
+      }
+    }
+
+    const inputTitle = document.getElementById('capture-title');
+    if (inputTitle) inputTitle.value = '';
+    const inputCands = document.getElementById('capture-candidates');
+    if (inputCands) inputCands.value = '';
     const durInput = document.getElementById('capture-dur-value');
-    if (titleInput) titleInput.value = '';
-    if (candInput) candInput.value = '';
     if (durInput) durInput.value = '1';
 
     updateCaptureModalUI();
+
     const modal = document.getElementById('capture-modal');
     if (modal) {
       modal.classList.remove('hidden');
       modal.classList.add('flex');
-      setTimeout(() => {
-        if (titleInput) titleInput.focus();
-      }, 60);
     }
+    setTimeout(() => {
+      if (inputTitle) inputTitle.focus();
+    }, 60);
   }
 
   function closeCaptureModal() {
@@ -1074,70 +1664,90 @@
     capturePresetSlotIndex = null;
   }
 
-  function updateCaptureModalUI() {
-    // 유형 버튼 스타일
-    document.querySelectorAll('[data-capture-kind]').forEach((btn) => {
-      const k = btn.getAttribute('data-capture-kind');
-      if (k === captureKind) {
-        btn.className = 'py-2 rounded-xl text-xs sm:text-sm font-extrabold transition bg-slate-900 text-white shadow-sm';
+  function syncCapturePresetHighlight() {
+    const durInput = document.getElementById('capture-dur-value');
+    const curVal = Number(durInput ? durInput.value : 0);
+    document.querySelectorAll('[data-capture-preset]').forEach((btn) => {
+      const pVal = Number(btn.getAttribute('data-capture-preset'));
+      if (pVal === curVal) {
+        btn.className = 'px-2.5 py-1 rounded-lg text-xs font-extrabold text-white shadow-sm transition';
+        btn.style.backgroundColor = captureSelectedColor;
       } else {
-        btn.className = 'py-2 rounded-xl text-xs sm:text-sm font-extrabold transition text-slate-600 hover:text-slate-900';
+        btn.className = 'px-2.5 py-1 rounded-lg text-xs font-extrabold bg-slate-100 hover:bg-slate-200 text-slate-700 transition';
+        btn.style.backgroundColor = '';
       }
+    });
+  }
+
+  function updateCaptureModalUI() {
+    // 유형 탭 스타일
+    document.querySelectorAll('[data-capture-kind]').forEach((btn) => {
+      const active = btn.getAttribute('data-capture-kind') === captureKind;
+      btn.className = active
+        ? 'py-2 rounded-xl text-xs sm:text-sm font-extrabold transition bg-slate-900 text-white shadow-sm'
+        : 'py-2 rounded-xl text-xs sm:text-sm font-extrabold transition text-slate-600 hover:text-slate-900';
     });
 
     const titleLabel = document.getElementById('capture-title-label');
     const titleInput = document.getElementById('capture-title');
-    const decFields = document.getElementById('capture-decision-fields');
+    const decisionFields = document.getElementById('capture-decision-fields');
+    const submitBtn = document.getElementById('btn-submit-capture');
+
     if (captureKind === 'decision') {
-      if (titleLabel) titleLabel.textContent = '결정해야 할 주제';
-      if (titleInput) titleInput.placeholder = '예: 아이 학교 결정, 사무실 이전 위치';
-      if (decFields) decFields.classList.remove('hidden');
+      if (titleLabel) titleLabel.textContent = '결정할 주제';
+      if (titleInput) titleInput.placeholder = '예: 아이 학교 결정, 이사 지역 비교';
+      if (decisionFields) decisionFields.classList.remove('hidden');
+      if (submitBtn) submitBtn.textContent = '추가하고 장단점 비교하기';
     } else {
       if (titleLabel) titleLabel.textContent = '할 일';
       if (titleInput) titleInput.placeholder = '할 일이나 장기 목표를 입력하세요';
-      if (decFields) decFields.classList.add('hidden');
+      if (decisionFields) decisionFields.classList.add('hidden');
+      if (submitBtn) {
+        submitBtn.textContent = (capturePresetHour !== null || capturePresetSlotIndex !== null)
+          ? '타임라인에 바로 추가'
+          : '블록 덤프에 추가';
+      }
     }
 
-    // 12종 컬러 블록 선택기
-    const picker = document.getElementById('capture-color-picker');
-    if (picker) {
-      picker.innerHTML = BLOCK_SOLID_COLORS.map((c) => {
+    if (submitBtn) submitBtn.style.backgroundColor = captureSelectedColor;
+
+    // 컬러 팔레트
+    const colorPicker = document.getElementById('capture-color-picker');
+    if (colorPicker) {
+      colorPicker.innerHTML = BLOCK_SOLID_COLORS.map((c) => {
         const selected = c.toLowerCase() === captureSelectedColor.toLowerCase();
         return `
           <button type="button" data-capture-color="${c}"
-            class="h-9 rounded-xl flex items-center justify-center text-white font-black text-sm transition ${
-              selected ? 'ring-2 ring-offset-2 ring-slate-900 scale-105' : 'opacity-90 hover:opacity-100'
-            }"
-            style="background-color:${c};">
-            ${selected ? '✓' : ''}
-          </button>
+            class="w-full aspect-square rounded-xl transition active:scale-90 ${selected ? 'ring-2 ring-offset-2 ring-slate-900 scale-105' : 'opacity-85 hover:opacity-100'}"
+            style="background-color:${c};" aria-label="${c}"></button>
         `;
       }).join('');
     }
 
-    // 예상 기간 단위 버튼
+    // 예상 기간 단위 버튼 (분 / 시 / 일 / 주 / 월 / 년 / 평생)
     const unitRow = document.getElementById('capture-unit-row');
     if (unitRow) {
       unitRow.innerHTML = DURATION_UNITS.map((u) => {
         const active = u.id === captureSelectedUnit;
         return `
           <button type="button" data-capture-unit="${u.id}"
-            class="py-1.5 rounded-xl text-xs font-extrabold border transition ${
-              active
-                ? 'bg-slate-900 text-white border-slate-900'
-                : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
-            }">
+            class="py-1.5 rounded-xl text-xs font-extrabold transition ${
+              active ? 'text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }"
+            style="${active ? 'background-color:' + captureSelectedColor + ';' : ''}">
             ${u.label}
           </button>
         `;
       }).join('');
     }
 
+    const uObj = DURATION_UNITS.find((u) => u.id === captureSelectedUnit) || DURATION_UNITS[1];
     const stepperWrap = document.getElementById('capture-stepper-wrap');
     const lifetimeBox = document.getElementById('capture-lifetime-box');
-    const unitLabelEl = document.getElementById('capture-dur-unit-label');
-    const presetsEl = document.getElementById('capture-preset-chips');
-    const unitObj = DURATION_UNITS.find((u) => u.id === captureSelectedUnit) || DURATION_UNITS[0];
+    const unitLabel = document.getElementById('capture-dur-unit-label');
+    const minusBtn = document.getElementById('btn-dur-minus');
+    const plusBtn = document.getElementById('btn-dur-plus');
+    const presetChips = document.getElementById('capture-preset-chips');
 
     if (captureSelectedUnit === 'lifetime') {
       if (stepperWrap) stepperWrap.classList.add('hidden');
@@ -1145,113 +1755,127 @@
     } else {
       if (stepperWrap) stepperWrap.classList.remove('hidden');
       if (lifetimeBox) lifetimeBox.classList.add('hidden');
-      if (unitLabelEl) unitLabelEl.textContent = unitObj.suffix;
-      if (presetsEl) {
-        presetsEl.innerHTML = unitObj.presets.map((p) => `
+      if (unitLabel) unitLabel.textContent = uObj.suffix;
+      if (minusBtn) minusBtn.textContent = captureSelectedUnit === 'minute' ? '-5' : '-';
+      if (plusBtn) plusBtn.textContent = captureSelectedUnit === 'minute' ? '+5' : '+';
+      if (presetChips) {
+        presetChips.innerHTML = uObj.presets.map((p) => `
           <button type="button" data-capture-preset="${p}"
-            class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold">
-            ${p}${unitObj.suffix}
+            class="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
+            ${p}${uObj.suffix}
           </button>
         `).join('');
       }
-    }
-
-    const submitBtn = document.getElementById('btn-submit-capture');
-    if (submitBtn) {
-      submitBtn.style.backgroundColor = captureSelectedColor;
-      submitBtn.textContent = (capturePresetHour !== null || capturePresetSlotIndex !== null)
-        ? '타임라인에 추가'
-        : (captureKind === 'decision' ? '추가하고 장단점 분석하기' : '블록 덤프에 추가');
+      syncCapturePresetHighlight();
     }
   }
 
   function submitCapture() {
     const titleInput = document.getElementById('capture-title');
-    const candInputEl = document.getElementById('capture-candidates');
-    const durInput = document.getElementById('capture-dur-value');
-
     const title = titleInput ? titleInput.value.trim() : '';
     if (!title) {
-      showToast('할 일 내용을 입력해 주세요.');
+      showToast('제목을 입력해 주세요.');
       if (titleInput) titleInput.focus();
       return;
     }
 
-    const durValue = captureSelectedUnit === 'lifetime' ? 1 : Math.max(1, parseInt(durInput ? durInput.value : '1', 10) || 1);
-    const durLabel = formatDurationLabel(captureSelectedUnit, durValue);
-    const timelineDur = captureSelectedUnit === 'hour' ? Math.min(8, Math.max(0.5, durValue)) : 1.0;
-    const isDecision = captureKind === 'decision';
+    const durInput = document.getElementById('capture-dur-value');
+    const rawVal = Math.max(1, Math.min(999, Math.round(Number(durInput ? durInput.value : 1) || 1)));
+    const unit = captureSelectedUnit;
+    const durValue = unit === 'lifetime' ? 1 : rawVal;
+    const duration = calcTimelineHours(unit, durValue);
+    const durLabel = formatDurationLabel(unit, durValue);
 
-    // 타임라인 빈 칸을 직접 눌러 추가한 경우
-    if (capturePresetHour !== null || capturePresetSlotIndex !== null) {
-      const newBlock = {
-        id: uid('b'),
+    const targetProjectId = state.activeProjectId;
+
+    // 결정해야 할 일 (VS)
+    if (captureKind === 'decision') {
+      const candsRaw = (document.getElementById('capture-candidates')?.value || '').trim();
+      const candNames = candsRaw
+        ? candsRaw.split(',').map((s) => s.trim()).filter(Boolean)
+        : ['후보 A', '후보 B'];
+      if (candNames.length < 2) candNames.push('후보 B');
+
+      const criteria = getAICriteriaSuggestions(title).slice(0, 4);
+      const newTask = {
+        id: uid('t'),
         title: title,
         color: captureSelectedColor,
-        projectId: state.activeProjectId,
-        date: state.selectedDate,
-        startHour: capturePresetHour !== null ? capturePresetHour : 9.0,
-        duration: timelineDur,
-        slotIndex: capturePresetSlotIndex !== null ? capturePresetSlotIndex : 0,
-        durLabel: durLabel,
-        completed: false
+        projectId: targetProjectId,
+        durUnit: unit,
+        durValue: durValue,
+        duration: duration,
+        completed: false,
+        decision: {
+          criteria: criteria,
+          candidates: candNames.map((name) => ({
+            id: uid('c'),
+            name: name,
+            scores: criteria.map(() => 3)
+          })),
+          confirmedWinner: ''
+        }
       };
-      state.blocks.push(newBlock);
+      state.tasks.unshift(newTask);
       saveState();
       closeCaptureModal();
       renderAll();
-      showToast('타임라인에 블록이 추가되었습니다.');
+      openDecisionOverlay(newTask.id);
       return;
     }
 
-    // 블록 덤프에 추가
-    const newTaskId = uid('t');
-    let decisionObj = null;
-    if (isDecision) {
-      const rawCands = candInputEl ? candInputEl.value : '';
-      const candNames = rawCands
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const finalNames = candNames.length >= 2 ? candNames : (candNames.length === 1 ? [candNames[0], '대안 B'] : ['후보 A', '후보 B']);
-      const criteria = generateAICriteriaForTopic(title);
-      decisionObj = {
-        criteria: criteria,
-        candidates: finalNames.map((name) => ({
-          id: uid('c'),
-          name: name,
-          scores: criteria.map(() => 3)
-        })),
-        confirmedWinner: ''
-      };
+    // 타임라인 슬롯 빠른 추가
+    if (capturePresetHour !== null || capturePresetSlotIndex !== null) {
+      let targetDate = state.selectedDate;
+      let startHour = capturePresetHour !== null ? capturePresetHour : findNextAvailableHour(duration, targetDate);
+      let slotIndex = capturePresetSlotIndex !== null ? capturePresetSlotIndex : getBestSlotIndex(7);
+      if (capturePresetSlotIndex !== null && state.activeScale !== 'hourly') {
+        const slots = getActiveSlots(state.activeScale);
+        if (slots[slotIndex] && slots[slotIndex].date) {
+          targetDate = slots[slotIndex].date;
+        }
+      }
+      state.blocks.push({
+        id: uid('b'),
+        title: title,
+        color: captureSelectedColor,
+        projectId: targetProjectId,
+        date: targetDate,
+        startHour: Math.max(START_HOUR, Math.min(END_HOUR + 1 - duration, startHour)),
+        duration: duration,
+        slotIndex: slotIndex,
+        durUnit: unit,
+        durValue: durValue,
+        durLabel: durLabel,
+        completed: false,
+        decision: null
+      });
+      saveState();
+      closeCaptureModal();
+      renderAll();
+      showToast('타임라인에 추가되었습니다.');
+      return;
     }
 
-    const newTask = {
-      id: newTaskId,
+    // 일반 블록 덤프 추가
+    state.tasks.unshift({
+      id: uid('t'),
       title: title,
       color: captureSelectedColor,
-      projectId: 'all',
-      durUnit: captureSelectedUnit,
+      projectId: targetProjectId,
+      durUnit: unit,
       durValue: durValue,
-      duration: timelineDur,
-      completed: false,
-      decision: decisionObj
-    };
-
-    state.tasks.unshift(newTask);
+      duration: duration,
+      completed: false
+    });
     saveState();
     closeCaptureModal();
     renderAll();
-
-    if (isDecision) {
-      openDecisionOverlay(newTaskId);
-    } else {
-      showToast('블록 덤프에 추가되었습니다.');
-    }
+    showToast('블록 덤프에 추가되었습니다.');
   }
 
   // =========================================================
-  // 8. 프로젝트 추가 / 블록 전환(P) 모달
+  // 9. 프로젝트 추가 / 블록 전환(P) 모달
   // =========================================================
   function openProjectModal(sourceTaskId) {
     promoteSourceTaskId = sourceTaskId || null;
@@ -1259,26 +1883,33 @@
 
     const modalTitle = document.getElementById('project-modal-title');
     const promoteBox = document.getElementById('proj-promote-box');
+    const removeCb = document.getElementById('proj-remove-block-cb');
     const nameInput = document.getElementById('proj-name-input');
     const startInput = document.getElementById('proj-start-date');
+
+    if (removeCb) removeCb.checked = false;
+    if (startInput && !startInput.value) startInput.value = '2026-12-01';
 
     if (sourceTask) {
       if (modalTitle) modalTitle.textContent = '프로젝트로 전환 (P)';
       if (promoteBox) promoteBox.classList.remove('hidden');
-      if (nameInput) nameInput.value = sourceTask.title;
-      projectModalSelectedColor = sourceTask.color || getUnusedProjectColors()[0];
-      if (sourceTask.durUnit === 'day') {
+      if (nameInput) nameInput.value = sourceTask.title || '';
+      projectModalSelectedColor = sourceTask.color || getUnusedProjectColors()[0] || '#7c3aed';
+      if (sourceTask.durUnit === 'minute' || sourceTask.durUnit === 'hour') {
+        projectModalSelectedPeriod = '1일';
+        projectModalSelectedScale = 'hourly';
+      } else if (sourceTask.durUnit === 'day') {
         projectModalSelectedPeriod = '1주';
         projectModalSelectedScale = 'days';
       } else if (sourceTask.durUnit === 'week') {
-        projectModalSelectedPeriod = sourceTask.durValue >= 2 ? '2주' : '1주';
-        projectModalSelectedScale = 'days';
-      } else if (sourceTask.durUnit === 'month' || sourceTask.durUnit === 'year') {
-        projectModalSelectedPeriod = sourceTask.durUnit === 'year' ? '1년' : '3개월';
-        projectModalSelectedScale = 'months';
-      } else {
         projectModalSelectedPeriod = '1개월';
         projectModalSelectedScale = 'weeks';
+      } else if (sourceTask.durUnit === 'month') {
+        projectModalSelectedPeriod = '3개월';
+        projectModalSelectedScale = 'months';
+      } else {
+        projectModalSelectedPeriod = '1년';
+        projectModalSelectedScale = 'months';
       }
     } else {
       if (modalTitle) modalTitle.textContent = '새 프로젝트 추가';
@@ -1289,19 +1920,16 @@
       projectModalSelectedScale = 'weeks';
     }
 
-    if (startInput && !startInput.value) {
-      startInput.value = '2026-12-01';
-    }
-
     renderProjectModalTheme();
+
     const modal = document.getElementById('project-modal');
     if (modal) {
       modal.classList.remove('hidden');
       modal.classList.add('flex');
-      setTimeout(() => {
-        if (nameInput) nameInput.focus();
-      }, 60);
     }
+    setTimeout(() => {
+      if (nameInput) nameInput.focus();
+    }, 60);
   }
 
   function closeProjectModal() {
@@ -1318,66 +1946,59 @@
     const submitBtn = document.getElementById('btn-submit-proj');
     const summaryEl = document.getElementById('proj-period-summary');
     const startInput = document.getElementById('proj-start-date');
+    const presetContainer = document.getElementById('proj-period-presets');
+    const colorContainer = document.getElementById('proj-color-picker');
 
     if (banner) banner.style.backgroundColor = projectModalSelectedColor;
     if (submitBtn) submitBtn.style.backgroundColor = projectModalSelectedColor;
     if (summaryEl) {
-      summaryEl.textContent = computeEndDateLabel(startInput ? startInput.value : '2026-12-01', projectModalSelectedPeriod);
+      summaryEl.textContent = computeEndDateLabel(
+        startInput ? startInput.value : '2026-12-01',
+        projectModalSelectedPeriod
+      );
     }
 
-    // 기간 프리셋 버튼
-    const periodWrap = document.getElementById('proj-period-presets');
-    if (periodWrap) {
-      periodWrap.innerHTML = PROJECT_PERIOD_PRESETS.map((p) => {
+    if (presetContainer) {
+      presetContainer.innerHTML = PROJECT_PERIOD_PRESETS.map((p) => {
         const active = p.label === projectModalSelectedPeriod;
         return `
           <button type="button" data-proj-period="${p.label}"
-            class="py-1.5 rounded-xl text-xs font-extrabold border transition ${
-              active
-                ? 'bg-slate-900 text-white border-slate-900'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-            }">
+            class="py-1.5 px-1 rounded-xl text-xs font-extrabold border transition ${
+              active ? 'text-white border-transparent shadow-sm' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+            }"
+            style="${active ? 'background-color:' + projectModalSelectedColor + ';' : ''}">
             ${p.label}
           </button>
         `;
       }).join('');
     }
 
-    // 미사용 새 솔리드 컬러 7종
-    const sourceTask = promoteSourceTaskId ? state.tasks.find((t) => t.id === promoteSourceTaskId) : null;
-    const colors = getUnusedProjectColors(sourceTask ? sourceTask.color : null);
-    const picker = document.getElementById('proj-color-picker');
-    if (picker) {
-      picker.innerHTML = colors.map((c) => {
+    if (colorContainer) {
+      const palette = getUnusedProjectColors(projectModalSelectedColor);
+      colorContainer.innerHTML = palette.map((c) => {
         const selected = c.toLowerCase() === projectModalSelectedColor.toLowerCase();
         return `
           <button type="button" data-proj-color="${c}"
-            class="w-9 h-9 rounded-full flex items-center justify-center text-white font-black text-sm transition ${
-              selected ? 'ring-2 ring-offset-2 ring-slate-900 scale-110' : 'opacity-90 hover:opacity-100'
-            }"
-            style="background-color:${c};">
-            ${selected ? '✓' : ''}
-          </button>
+            class="w-9 h-9 rounded-full transition active:scale-90 ${selected ? 'ring-2 ring-offset-2 ring-slate-900 scale-105' : 'opacity-90 hover:opacity-100'}"
+            style="background-color:${c};" aria-label="${c}"></button>
         `;
       }).join('');
     }
 
-    // 타임라인 표 기준 선택 버튼
     document.querySelectorAll('.proj-scale-btn').forEach((btn) => {
-      const sc = btn.getAttribute('data-scale');
-      if (sc === projectModalSelectedScale) {
-        btn.className = 'proj-scale-btn py-2 px-1 rounded-xl text-xs font-extrabold border transition bg-slate-900 text-white border-slate-900';
+      const active = btn.getAttribute('data-scale') === projectModalSelectedScale;
+      if (active) {
+        btn.className = 'proj-scale-btn py-2 px-1 rounded-xl text-xs font-extrabold border border-transparent text-white shadow-sm transition';
+        btn.style.backgroundColor = projectModalSelectedColor;
       } else {
-        btn.className = 'proj-scale-btn py-2 px-1 rounded-xl text-xs font-extrabold border transition bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200';
+        btn.className = 'proj-scale-btn py-2 px-1 rounded-xl text-xs font-extrabold border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 transition';
+        btn.style.backgroundColor = '';
       }
     });
   }
 
   function submitProject() {
     const nameInput = document.getElementById('proj-name-input');
-    const startInput = document.getElementById('proj-start-date');
-    const removeCb = document.getElementById('proj-remove-block-cb');
-
     const name = nameInput ? nameInput.value.trim() : '';
     if (!name) {
       showToast('프로젝트 이름을 입력해 주세요.');
@@ -1385,40 +2006,49 @@
       return;
     }
 
-    const newProjId = uid('p');
+    const startInput = document.getElementById('proj-start-date');
     const newProj = {
-      id: newProjId,
+      id: uid('p'),
       name: name,
       color: projectModalSelectedColor,
       periodLabel: projectModalSelectedPeriod,
-      startDate: startInput ? startInput.value : '2026-12-01',
+      startDate: (startInput && startInput.value) ? startInput.value : '2026-12-01',
       scale: projectModalSelectedScale
     };
-
     state.projects.push(newProj);
 
-    if (promoteSourceTaskId && removeCb && removeCb.checked) {
-      state.tasks = state.tasks.filter((t) => t.id !== promoteSourceTaskId);
+    if (promoteSourceTaskId) {
+      const removeCb = document.getElementById('proj-remove-block-cb');
+      const shouldRemove = Boolean(removeCb && removeCb.checked);
+      if (shouldRemove) {
+        state.tasks = state.tasks.filter((t) => t.id !== promoteSourceTaskId);
+      } else {
+        const srcTask = state.tasks.find((t) => t.id === promoteSourceTaskId);
+        if (srcTask) {
+          srcTask.projectId = newProj.id;
+          srcTask.color = newProj.color;
+        }
+      }
     }
 
-    state.activeProjectId = newProjId;
-    state.activeScale = projectModalSelectedScale;
+    state.activeProjectId = newProj.id;
+    state.activeScale = newProj.scale;
     saveState();
     closeProjectModal();
     renderAll();
-    showToast(`'${name}' 프로젝트가 생성되었습니다.`);
+    showToast(`'${newProj.name}' 프로젝트가 생성되었습니다.`);
   }
 
   // =========================================================
-  // 9. 삭제 확인 모달
+  // 10. 커스텀 삭제 확인 모달
   // =========================================================
   function openConfirm(title, desc, onConfirm) {
-    const modal = document.getElementById('confirm-modal');
-    const tEl = document.getElementById('confirm-title');
-    const dEl = document.getElementById('confirm-desc');
-    if (tEl) tEl.textContent = title;
-    if (dEl) dEl.textContent = desc;
+    const t = document.getElementById('confirm-title');
+    const d = document.getElementById('confirm-desc');
+    if (t) t.textContent = title;
+    if (d) d.textContent = desc;
     pendingConfirmAction = onConfirm;
+    const modal = document.getElementById('confirm-modal');
     if (modal) {
       modal.classList.remove('hidden');
       modal.classList.add('flex');
@@ -1435,20 +2065,62 @@
   }
 
   // =========================================================
-  // 10. 블록 덤프 통합 장단점 분석 (세로 스택 & 자동 순위 정렬)
+  // 11. 장단점 분석 (VS) 오버레이 및 AI 기준 추천
   // =========================================================
-  function generateAICriteriaForTopic(topic) {
-    const t = (topic || '').toLowerCase();
-    if (t.includes('학교') || t.includes('학원') || t.includes('교육')) {
-      return ['통학 거리 및 안전', '적성 및 교육 환경', '학비 및 경제적 부담', '교우 관계 및 분위기'];
+  function getAICriteriaSuggestions(title) {
+    const text = String(title || '').toLowerCase();
+    if (/학교|학원|교육|유치원|중학교|고등학교/.test(text)) {
+      return [
+        '통학 거리 및 안전', '아이 적성 및 특기 환경', '학비 및 경제적 부담', '교우 관계 및 학교 분위기',
+        '진학 및 장기 진로', '방과 후 프로그램', '선생님 및 소통 시스템', '급식 및 시설 쾌적도'
+      ];
     }
-    if (t.includes('이사') || t.includes('집') || t.includes('아파트') || t.includes('사무실')) {
-      return ['출퇴근 및 교통 접근성', '예산 및 월 고정비', '주변 생활 인프라', '공간 크기 및 채광'];
+    if (/이사|집|아파트|전세|월세|주택|부동산/.test(text)) {
+      return [
+        '예산 및 관리비 부담', '직장·학교 통근 거리', '주변 학군 및 편의시설', '채광·층간소음·컨디션',
+        '주차 및 대중교통 접근성', '향후 시세 및 환금성', '반려동물 및 생활 환경', '이사 시기 유연성'
+      ];
     }
-    if (t.includes('사업') || t.includes('창업') || t.includes('계약')) {
-      return ['초기 투자 비용', '예상 수익성 및 현금흐름', '리스크 및 법적 안정성', '장기 성장 가능성'];
+    if (/도우미|아줌마|채용|시터|관리|청소|간병/.test(text)) {
+      return [
+        '비용 및 급여 조건', '관련 경력 및 신뢰도', '근무 시간 및 일정 조율', '거주지 거리 및 출퇴근',
+        '커뮤니케이션 및 성향', '아이·가족과의 궁합', '업무 범위 및 숙련도', '추천인·평판 확인'
+      ];
     }
-    return ['비용 및 가성비', '시간 효율 및 편의성', '장기적 만족도', '리스크 및 안정성'];
+    if (/사업|창업|스튜디오|이직|직장|회사|프로젝트/.test(text)) {
+      return [
+        '초기 투자 비용 및 리스크', '예상 수익성 및 성장성', '내 시간 투입 및 체력 부담', '장기 커리어 및 포트폴리오',
+        '시장 수요 및 차별화', '운영 난이도 및 자동화', '협업 파트너 및 네트워크', '실패 시 회복 가능성'
+      ];
+    }
+    if (/차|자동차|노트북|폰|가전|구매|쇼핑/.test(text)) {
+      return [
+        '가격 및 가성비', '핵심 성능 및 내구성', '유지비 및 A/S 편의성', '디자인 및 사용 만족도',
+        '호환성 및 확장성', '중고 방어율', '휴대성 및 공간 차지', '실사용자 평판'
+      ];
+    }
+    return [
+      '비용 및 예산 적합성', '투입 시간 대비 효과', '실현 가능성 및 난이도', '장기적인 만족도',
+      '리스크 및 안전성', '유연성 및 대안 여부', '주변 반응 및 협업 편의', '즉각적인 실행 속도'
+    ];
+  }
+
+  function getRankedCandidates(decision) {
+    if (!decision || !Array.isArray(decision.candidates)) return [];
+    const list = decision.candidates.map((cand) => {
+      const scores = decision.criteria.map((_, idx) => Number(cand.scores && cand.scores[idx]) || 0);
+      const total = scores.reduce((a, b) => a + b, 0);
+      const avg = decision.criteria.length > 0 ? total / decision.criteria.length : 0;
+      return {
+        id: cand.id,
+        name: cand.name,
+        scores: scores,
+        total: total,
+        avg: avg
+      };
+    });
+    list.sort((a, b) => b.total - a.total);
+    return list.map((item, idx) => Object.assign({}, item, { rank: idx + 1 }));
   }
 
   function openDecisionOverlay(taskId) {
@@ -1456,19 +2128,19 @@
     if (!task) return;
 
     if (!task.decision) {
-      const criteria = generateAICriteriaForTopic(task.title);
+      const criteria = getAICriteriaSuggestions(task.title).slice(0, 4);
       task.decision = {
         criteria: criteria,
         candidates: [
-          { id: uid('c'), name: '선택안 A', scores: criteria.map(() => 3) },
-          { id: uid('c'), name: '선택안 B', scores: criteria.map(() => 3) }
+          { id: uid('c'), name: '후보 A', scores: criteria.map(() => 3) },
+          { id: uid('c'), name: '후보 B', scores: criteria.map(() => 3) }
         ],
         confirmedWinner: ''
       };
       saveState();
     }
 
-    state.activeDecisionTaskId = taskId;
+    state.activeDecisionTaskId = task.id;
     const overlay = document.getElementById('decision-overlay');
     const drawer = document.getElementById('ai-more-drawer');
     if (drawer) drawer.classList.add('hidden');
@@ -1481,166 +2153,14 @@
 
   function closeDecisionOverlay() {
     const overlay = document.getElementById('decision-overlay');
+    const drawer = document.getElementById('ai-more-drawer');
+    if (drawer) drawer.classList.add('hidden');
     if (overlay) {
       overlay.classList.add('hidden');
       overlay.classList.remove('flex');
     }
     state.activeDecisionTaskId = null;
     renderDumpList();
-  }
-
-  function getRankedCandidates(decision) {
-    const criteriaLen = decision.criteria.length;
-    const maxScore = Math.max(1, criteriaLen * 5);
-
-    const enriched = decision.candidates.map((cand, originalIdx) => {
-      const scores = Array.from({ length: criteriaLen }, (_, idx) => {
-        const v = Number(cand.scores[idx]);
-        return v >= 1 && v <= 5 ? v : 3;
-      });
-      const total = scores.reduce((a, b) => a + b, 0);
-      const avg = criteriaLen > 0 ? (total / criteriaLen).toFixed(1) : '0.0';
-      const pct = Math.round((total / maxScore) * 100);
-      return {
-        ...cand,
-        scores,
-        total,
-        avg,
-        pct,
-        originalIdx
-      };
-    });
-
-    // 총점 내림차순 정렬 (동점 시 기존 순서 유지)
-    enriched.sort((a, b) => (b.total - a.total) || (a.originalIdx - b.originalIdx));
-
-    // 순위 및 공동 순위 계산 (1위 ~ 3위)
-    enriched.forEach((item, idx) => {
-      let rank = 1;
-      for (let i = 0; i < enriched.length; i++) {
-        if (enriched[i].total > item.total) rank++;
-      }
-      const sameCount = enriched.filter((x) => x.total === item.total).length;
-      item.rank = rank;
-      item.isTied = sameCount > 1;
-      item.rankLabel = rank <= 3
-        ? (item.isTied ? `공동${rank}위` : `${rank}위`)
-        : `${rank}위`;
-    });
-
-    return enriched;
-  }
-
-  function renderDecisionOverlay() {
-    const task = state.tasks.find((t) => t.id === state.activeDecisionTaskId);
-    if (!task || !task.decision) return;
-
-    const titleEl = document.getElementById('decision-active-title');
-    const dotEl = document.getElementById('decision-block-dot');
-    const badgeEl = document.getElementById('decision-summary-badge');
-    const wrap = document.getElementById('decision-table-wrap');
-
-    if (titleEl) titleEl.textContent = task.title;
-    if (dotEl) dotEl.style.backgroundColor = task.color || '#7c3aed';
-
-    const ranked = getRankedCandidates(task.decision);
-    const leader = ranked[0];
-    if (badgeEl && leader) {
-      badgeEl.textContent = `현재 1위: ${leader.name} (${leader.rankLabel} · ${leader.total}점)`;
-    }
-
-    if (!wrap) return;
-
-    // 후보별 세로 스택 카드 렌더링 (각 카드마다 평가 기준 반복, 그래프 라인 없음)
-    wrap.innerHTML = ranked.map((cand) => {
-      const isFirst = cand.rank === 1;
-      return `
-        <div class="bg-white rounded-2xl border ${isFirst ? 'border-slate-900 shadow-md' : 'border-slate-200 shadow-sm'} overflow-hidden">
-          <!-- 후보 카드 상단 헤더 -->
-          <div class="px-3.5 py-2.5 flex items-center justify-between gap-2 ${isFirst ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-900'}">
-            <div class="flex items-center gap-2 min-w-0 flex-1">
-              <span class="px-2 py-0.5 rounded-full text-xs font-black shrink-0 ${
-                isFirst ? 'bg-amber-400 text-slate-950' : 'bg-white text-slate-800 border border-slate-300'
-              }">
-                ${escapeHtml(cand.rankLabel)}
-              </span>
-              <input type="text" data-action="edit-candidate-name" data-cand-id="${escapeHtml(cand.id)}"
-                value="${escapeHtml(cand.name)}"
-                class="bg-transparent font-black text-[15px] focus:outline-none border-b border-transparent focus:border-current min-w-0 flex-1 truncate" />
-            </div>
-            <div class="flex items-center gap-2 shrink-0">
-              <span class="text-xs font-extrabold opacity-85">${cand.total}점</span>
-              ${
-                task.decision.candidates.length > 2
-                  ? `<button type="button" data-action="delete-candidate" data-cand-id="${escapeHtml(cand.id)}"
-                      class="w-6 h-6 rounded-lg ${isFirst ? 'bg-white/15 text-white' : 'bg-slate-200 text-slate-700'} text-xs font-black flex items-center justify-center">
-                      ✕
-                    </button>`
-                  : ''
-              }
-            </div>
-          </div>
-
-          <!-- 반복되는 평가 기준 & 1~5점 버튼 -->
-          <div class="divide-y divide-slate-100">
-            ${task.decision.criteria.map((crit, cIdx) => {
-              const currentScore = cand.scores[cIdx] || 3;
-              return `
-                <div class="px-3.5 py-2.5 flex items-center justify-between gap-2">
-                  <div class="flex items-center gap-1.5 min-w-0 flex-1">
-                    <input type="text" data-action="edit-criterion" data-crit-idx="${cIdx}"
-                      value="${escapeHtml(crit)}"
-                      class="w-full bg-transparent text-xs sm:text-sm font-bold text-slate-800 focus:outline-none focus:bg-slate-100 rounded px-1 py-0.5 truncate" />
-                    ${
-                      task.decision.criteria.length > 1
-                        ? `<button type="button" data-action="delete-criterion" data-crit-idx="${cIdx}"
-                            title="기준 삭제"
-                            class="text-[11px] font-bold text-slate-400 hover:text-rose-600 px-1 shrink-0">
-                            ✕
-                          </button>`
-                        : ''
-                    }
-                  </div>
-                  <div class="flex items-center gap-1 shrink-0">
-                    ${[1, 2, 3, 4, 5].map((scoreVal) => {
-                      const active = currentScore === scoreVal;
-                      return `
-                        <button type="button" data-action="set-score"
-                          data-cand-id="${escapeHtml(cand.id)}"
-                          data-crit-idx="${cIdx}"
-                          data-score="${scoreVal}"
-                          class="w-8 h-8 rounded-xl text-xs font-black transition ${
-                            active
-                              ? 'bg-slate-900 text-white shadow-sm scale-105'
-                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                          }">
-                          ${scoreVal}
-                        </button>
-                      `;
-                    }).join('')}
-                  </div>
-                </div>
-              `;
-            }).join('')}
-          </div>
-
-          <!-- 하단 합계 행 (그래프 라인 없음) -->
-          <div class="px-3.5 py-2.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <span class="text-xs font-extrabold text-slate-500">합계</span>
-              <span class="px-2 py-0.5 rounded-md text-xs font-black ${
-                isFirst ? 'bg-slate-900 text-white' : 'bg-slate-200 text-slate-800'
-              }">
-                ${escapeHtml(cand.rankLabel)}
-              </span>
-            </div>
-            <div class="text-xs sm:text-sm font-black text-slate-900">
-              총 ${cand.total}점 <span class="text-slate-400 font-bold mx-1">|</span> 평균 ${cand.avg} / 5.0 <span class="text-slate-400 font-bold mx-1">|</span> ${cand.pct}점
-            </div>
-          </div>
-        </div>
-      `;
-    }).join('');
   }
 
   function toggleAIMoreCriteriaDrawer() {
@@ -1653,171 +2173,176 @@
       return;
     }
 
-    const pool = [
-      '초기 비용 대비 장기 가치',
-      '가족 및 주변 만족도',
-      '유지 관리 및 시간 소모',
-      '향후 변경 및 대안 유연성',
-      '심리적 스트레스 수준',
-      '전문성 및 지원 체계'
-    ];
-    const suggestions = pool.filter((item) => !task.decision.criteria.includes(item)).slice(0, 4);
+    const suggestions = getAICriteriaSuggestions(task.title).filter(
+      (s) => !task.decision.criteria.includes(s)
+    );
 
     drawer.innerHTML = `
       <div class="flex items-center justify-between mb-2">
-        <span class="text-xs font-extrabold text-violet-950">AI 추천 평가 기준 (탭하여 즉시 추가)</span>
-        <button type="button" id="btn-close-ai-drawer" class="text-xs font-bold text-violet-700">닫기</button>
+        <span class="text-xs font-extrabold text-violet-900">AI 추천 평가 기준 (눌러서 바로 추가)</span>
+        <button id="btn-close-ai-drawer" type="button" class="text-xs font-extrabold text-violet-700 hover:text-violet-950 px-1.5 py-0.5 rounded">닫기</button>
       </div>
-      <div class="flex flex-wrap gap-1.5">
-        ${suggestions.map((s) => `
-          <button type="button" data-action="apply-ai-criterion" data-criterion="${escapeHtml(s)}"
-            class="px-2.5 py-1.5 rounded-xl bg-white border border-violet-200 hover:bg-violet-600 hover:text-white text-violet-950 text-xs font-extrabold transition">
-            + ${escapeHtml(s)}
-          </button>
-        `).join('')}
-      </div>
+      ${
+        suggestions.length === 0
+          ? `<p class="text-xs font-semibold text-violet-700">추천 가능한 기준이 모두 추가되어 있습니다. '+ 기준 추가'로 직접 입력해 보세요.</p>`
+          : `<div class="flex flex-wrap gap-1.5">${suggestions.map((s) => `
+              <button type="button" data-action="apply-ai-criterion" data-criterion="${escapeHtml(s)}"
+                class="px-2.5 py-1 rounded-xl bg-white border border-violet-300 hover:bg-violet-600 hover:text-white text-violet-900 text-xs font-extrabold transition">
+                + ${escapeHtml(s)}
+              </button>
+            `).join('')}</div>`
+      }
     `;
     drawer.classList.remove('hidden');
   }
 
-  // =========================================================
-  // 11. 타임라인 일정 배치 / 드래그 / 리사이징 인터랙션
-  // =========================================================
-  function scheduleTaskToTimeline(taskId) {
-    const task = state.tasks.find((t) => t.id === taskId);
-    if (!task) return;
+  function renderDecisionOverlay() {
+    const task = state.tasks.find((t) => t.id === state.activeDecisionTaskId);
+    if (!task || !task.decision) return;
 
-    const topCand = getTopCandidateName(task);
-    const displayTitle = topCand ? `${task.title} (${topCand})` : task.title;
-    const durLabel = formatDurationLabel(task.durUnit || 'hour', task.durValue || task.duration || 1);
-    const durHours = task.durUnit === 'hour' ? Math.min(8, Math.max(0.5, Number(task.durValue) || 1)) : 1.0;
+    const dot = document.getElementById('decision-block-dot');
+    const titleEl = document.getElementById('decision-active-title');
+    const badgeEl = document.getElementById('decision-summary-badge');
+    const wrap = document.getElementById('decision-table-wrap');
+    if (!wrap) return;
 
-    // 겹치지 않는 빈 시간대 탐색
-    const dayBlocks = state.blocks.filter((b) => b.date === state.selectedDate);
-    let targetHour = 9.0;
-    for (let h = 8.0; h <= 21.0; h += 0.5) {
-      const clash = dayBlocks.some((b) => h < b.startHour + b.duration && h + durHours > b.startHour);
-      if (!clash) {
-        targetHour = h;
-        break;
-      }
+    if (dot) dot.style.backgroundColor = task.color || '#7c3aed';
+    if (titleEl) titleEl.textContent = task.title;
+
+    const ranked = getRankedCandidates(task.decision);
+    const maxScore = task.decision.criteria.length * 5;
+    if (badgeEl) {
+      const winnerText = task.decision.confirmedWinner
+        ? `확정: ${task.decision.confirmedWinner}`
+        : (ranked[0] ? `현재 1위: ${ranked[0].name} (${ranked[0].total}/${maxScore})` : '후보별 5점 평가');
+      badgeEl.textContent = winnerText;
     }
 
-    const newBlock = {
-      id: uid('b'),
-      title: displayTitle,
-      color: task.color || '#0ea5e9',
-      projectId: state.activeProjectId !== 'all' ? state.activeProjectId : (task.projectId || 'all'),
-      date: state.selectedDate,
-      startHour: targetHour,
-      duration: durHours,
-      slotIndex: state.blocks.length % 5,
-      durLabel: durLabel,
-      completed: false
-    };
+    wrap.innerHTML = ranked.map((cand) => {
+      const isWinner = cand.rank === 1;
+      const isConfirmed = task.decision.confirmedWinner === cand.name;
+      const pct = maxScore > 0 ? Math.round((cand.total / maxScore) * 100) : 0;
 
-    state.blocks.push(newBlock);
-    saveState();
-    renderTimeline();
-    showToast(`'${displayTitle}' 일정을 타임라인에 배치했습니다.`);
-  }
-
-  function setupPointerInteractions() {
-    let activeDrag = null;
-
-    document.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('button') || e.target.closest('input')) return;
-
-      // 1) 리사이즈 핸들 드래그
-      const resizeZone = e.target.closest('[data-resize-block-id]');
-      if (resizeZone && state.activeScale === 'hourly') {
-        const blockId = resizeZone.getAttribute('data-resize-block-id');
-        const block = state.blocks.find((b) => b.id === blockId);
-        if (!block) return;
-        e.preventDefault();
-        activeDrag = {
-          mode: 'resize',
-          blockId: blockId,
-          startY: e.clientY,
-          origDuration: block.duration
-        };
-        return;
-      }
-
-      // 2) 타임라인 블록 세로 이동 드래그
-      const blockEl = e.target.closest('.timeline-block');
-      if (blockEl && state.activeScale === 'hourly') {
-        const blockId = blockEl.getAttribute('data-block-id');
-        const block = state.blocks.find((b) => b.id === blockId);
-        if (!block) return;
-        e.preventDefault();
-        activeDrag = {
-          mode: 'move',
-          blockId: blockId,
-          startY: e.clientY,
-          origStartHour: block.startHour
-        };
-      }
-    });
-
-    document.addEventListener('pointermove', (e) => {
-      if (!activeDrag) return;
-      const block = state.blocks.find((b) => b.id === activeDrag.blockId);
-      if (!block) return;
-
-      const deltaY = e.clientY - activeDrag.startY;
-      const deltaHours = Math.round((deltaY / HOUR_HEIGHT) * 2) / 2;
-
-      if (activeDrag.mode === 'resize') {
-        const maxDur = END_HOUR + 1 - block.startHour;
-        block.duration = Math.max(0.5, Math.min(maxDur, activeDrag.origDuration + deltaHours));
-        renderTimeline();
-      } else if (activeDrag.mode === 'move') {
-        const maxStart = END_HOUR + 1 - block.duration;
-        block.startHour = Math.max(START_HOUR, Math.min(maxStart, activeDrag.origStartHour + deltaHours));
-        renderTimeline();
-      }
-    });
-
-    document.addEventListener('pointerup', () => {
-      if (!activeDrag) return;
-      activeDrag = null;
-      saveState();
-    });
+      return `
+        <div class="rounded-2xl border ${isWinner ? 'border-violet-300 bg-white shadow-sm' : 'border-slate-200 bg-white'} overflow-hidden">
+          <div class="px-3 py-2.5 flex items-center justify-between gap-2 border-b ${isWinner ? 'border-violet-100 bg-violet-50/70' : 'border-slate-100 bg-slate-50'}">
+            <div class="flex items-center gap-2 min-w-0 flex-1">
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-black shrink-0 ${isWinner ? 'bg-violet-600 text-white' : 'bg-slate-200 text-slate-700'}">
+                ${cand.rank}위
+              </span>
+              <input type="text" data-action="edit-candidate-name" data-cand-id="${escapeHtml(cand.id)}"
+                value="${escapeHtml(cand.name)}"
+                class="min-w-0 flex-1 bg-transparent text-sm sm:text-[15px] font-black text-slate-900 focus:outline-none focus:bg-white focus:px-2 focus:rounded-lg" />
+              ${isConfirmed ? `<span class="px-1.5 py-0.5 rounded bg-slate-900 text-white text-[10px] font-extrabold shrink-0">확정</span>` : ''}
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="text-xs sm:text-sm font-black ${isWinner ? 'text-violet-700' : 'text-slate-700'}">
+                ${cand.total}<span class="text-slate-400 font-bold">/${maxScore} (${pct}%)</span>
+              </span>
+              ${
+                task.decision.candidates.length > 2
+                  ? `<button type="button" data-action="delete-candidate" data-cand-id="${escapeHtml(cand.id)}"
+                      title="후보 삭제"
+                      class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-500 hover:text-rose-600 text-xs font-black flex items-center justify-center">✕</button>`
+                  : ''
+              }
+            </div>
+          </div>
+          <div class="divide-y divide-slate-100">
+            ${task.decision.criteria.map((crit, cIdx) => {
+              const curScore = cand.scores[cIdx] || 0;
+              return `
+                <div class="px-3 py-2 flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
+                  <div class="flex items-center gap-1.5 min-w-0 flex-1">
+                    <input type="text" data-action="edit-criterion" data-crit-idx="${cIdx}"
+                      value="${escapeHtml(crit)}"
+                      class="min-w-0 flex-1 bg-transparent text-xs sm:text-[13px] font-bold text-slate-800 focus:outline-none focus:bg-slate-100 focus:px-1.5 focus:rounded-md" />
+                    ${
+                      task.decision.criteria.length > 1
+                        ? `<button type="button" data-action="delete-criterion" data-crit-idx="${cIdx}"
+                            title="기준 삭제"
+                            class="text-[10px] font-bold text-slate-300 hover:text-rose-500 px-1 shrink-0">✕</button>`
+                        : ''
+                    }
+                  </div>
+                  <div class="flex items-center gap-1 shrink-0">
+                    ${[1, 2, 3, 4, 5].map((scoreVal) => {
+                      const selected = scoreVal === curScore;
+                      return `
+                        <button type="button"
+                          data-action="set-score"
+                          data-cand-id="${escapeHtml(cand.id)}"
+                          data-crit-idx="${cIdx}"
+                          data-score="${scoreVal}"
+                          class="w-7 h-7 rounded-lg text-xs font-black transition active:scale-90 ${
+                            selected
+                              ? 'bg-violet-600 text-white shadow-sm'
+                              : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                          }">
+                          ${scoreVal}
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }).join('');
   }
 
   // =========================================================
-  // 12. 통합 이벤트 바인딩
+  // 12. 이벤트 바인딩 및 전체 렌더링
   // =========================================================
   function bindEvents() {
-    // 상단 블록 덤프 '+' 버튼
+    // 블록 덤프 추가 모달 열기 / 닫기 / 저장
     const btnOpenDump = document.getElementById('btn-open-dump');
-    if (btnOpenDump) {
-      btnOpenDump.addEventListener('click', () => openCaptureModal(null, null));
-    }
+    if (btnOpenDump) btnOpenDump.addEventListener('click', () => openCaptureModal(null, null));
 
-    // 캡처 모달 닫기 및 유형/컬러/기간 변경
     const btnCloseCapture = document.getElementById('btn-close-capture');
     if (btnCloseCapture) btnCloseCapture.addEventListener('click', closeCaptureModal);
 
     const btnSubmitCapture = document.getElementById('btn-submit-capture');
     if (btnSubmitCapture) btnSubmitCapture.addEventListener('click', submitCapture);
 
+    // 엔터키 빠른 추가
+    const captureTitleInput = document.getElementById('capture-title');
+    if (captureTitleInput) {
+      captureTitleInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && captureKind === 'task') {
+          e.preventDefault();
+          submitCapture();
+        }
+      });
+    }
+
+    // 예상 기간 - / + 스테퍼 (분 단위는 5분 간격, 그 외 1 간격)
+    const durInput = document.getElementById('capture-dur-value');
     const btnDurMinus = document.getElementById('btn-dur-minus');
     const btnDurPlus = document.getElementById('btn-dur-plus');
-    const durInput = document.getElementById('capture-dur-value');
 
     if (btnDurMinus && durInput) {
       btnDurMinus.addEventListener('click', () => {
-        const cur = Math.max(1, parseInt(durInput.value, 10) || 1);
-        durInput.value = String(Math.max(1, cur - 1));
+        const step = captureSelectedUnit === 'minute' ? 5 : 1;
+        const cur = Number(durInput.value) || 1;
+        const next = Math.max(1, cur - step);
+        durInput.value = String(next);
+        syncCapturePresetHighlight();
       });
     }
     if (btnDurPlus && durInput) {
       btnDurPlus.addEventListener('click', () => {
-        const cur = Math.max(1, parseInt(durInput.value, 10) || 1);
-        durInput.value = String(Math.min(999, cur + 1));
+        const step = captureSelectedUnit === 'minute' ? 5 : 1;
+        const cur = Number(durInput.value) || 0;
+        const next = Math.min(999, cur + step);
+        durInput.value = String(next);
+        syncCapturePresetHighlight();
       });
+    }
+    if (durInput) {
+      durInput.addEventListener('input', syncCapturePresetHighlight);
     }
 
     // 프로젝트 모달 닫기 / 저장 / 시작일 변경
@@ -1831,6 +2356,19 @@
     if (projStartInput) {
       projStartInput.addEventListener('change', renderProjectModalTheme);
     }
+
+    // 모달 배경 클릭 시 닫기
+    ['capture-modal', 'project-modal', 'confirm-modal'].forEach((id) => {
+      const m = document.getElementById(id);
+      if (!m) return;
+      m.addEventListener('click', (e) => {
+        if (e.target === m) {
+          if (id === 'capture-modal') closeCaptureModal();
+          else if (id === 'project-modal') closeProjectModal();
+          else if (id === 'confirm-modal') closeConfirm();
+        }
+      });
+    });
 
     // 확인 모달
     const btnConfirmCancel = document.getElementById('btn-confirm-cancel');
@@ -1897,6 +2435,15 @@
       });
     }
 
+    // ESC 키로 모달 닫기
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeConfirm();
+        closeProjectModal();
+        closeCaptureModal();
+      }
+    });
+
     // 위임 클릭 이벤트
     document.addEventListener('click', (e) => {
       // '+ Project' 버튼
@@ -1944,6 +2491,7 @@
       if (presetBtn) {
         const inp = document.getElementById('capture-dur-value');
         if (inp) inp.value = presetBtn.getAttribute('data-capture-preset') || '1';
+        syncCapturePresetHighlight();
         return;
       }
 
@@ -2073,15 +2621,19 @@
         const block = state.blocks.find((b) => b.id === bid);
         if (!block) return;
         state.blocks = state.blocks.filter((b) => b.id !== bid);
+        const rawDuration = Number(block.duration) || 1;
+        const totalMins = Math.round(rawDuration * 60);
+        const isMinuteBlock = totalMins < 60 || (totalMins % 60 !== 0 && Boolean(block.durLabel && block.durLabel.includes('분')));
         state.tasks.unshift({
           id: uid('t'),
           title: block.title,
           color: block.color,
           projectId: block.projectId || 'all',
-          durUnit: 'hour',
-          durValue: Math.max(1, Math.round(block.duration || 1)),
-          duration: block.duration || 1,
-          completed: block.completed || false
+          durUnit: block.durUnit || (isMinuteBlock ? 'minute' : 'hour'),
+          durValue: block.durValue || (isMinuteBlock ? Math.max(1, totalMins) : Math.max(1, Math.round(rawDuration * 10) / 10)),
+          duration: rawDuration,
+          completed: block.completed || false,
+          decision: block.decision || null
         });
         saveState();
         renderAll();
