@@ -73,7 +73,7 @@
       </div>
     </header>
 
-    <!-- 상단 입력 1줄: 비어 있으면 AI 추천 / 글 쓰면 추가 (+ 바로 아래 얇은 추천 카드) -->
+    <!-- 상단 입력 1줄: 비어 있으면 AI 추천 / 글 쓰면 추가 (+ 바로 아래 얇은 추천/하루 짜기 카드) -->
     <section id="composer" class="px-3 py-2.5 border-b border-neutral-200 bg-neutral-50 space-y-2">
       <div class="flex items-start gap-1.5">
         <textarea id="dump-input" rows="1" placeholder="할 일 적기 · 비어 있으면 AI 추천" class="flex-1 min-h-[36px] max-h-24 px-2.5 py-2 rounded-md border border-neutral-300 bg-white focus:border-neutral-900 text-[13px] text-neutral-900 placeholder:text-neutral-400 outline-none resize-none leading-snug"></textarea>
@@ -104,7 +104,7 @@
         </div>
       </div>
 
-      <!-- 얇은 인라인 AI 추천 카드 (AI 추천 눌렀을 때만 바로 아래에 1장 표시) -->
+      <!-- 얇은 인라인 AI 추천 / 하루 짜기 카드 -->
       <div id="rec-card" class="hidden rounded-md border border-neutral-300 bg-white px-2.5 py-2 space-y-2">
         <!-- JS 렌더링 -->
       </div>
@@ -197,12 +197,71 @@
     (function () {
       'use strict';
 
-      /* ================= 상수 & 빠른 쪼개기 / 추천 사전 ================= */
+      /* ================= 상수 & 빠른 쪼개기 / 추천 / 하루 짜기 사전 ================= */
       const STORAGE_KEY = 'planblock_v2_state';
       const LEGACY_KEY = 'planblock_stack_v1_state';
       const API_KEY_STORAGE = 'planblock_gemini_api_key';
       const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
       const DAY_KO = ['일', '월', '화', '수', '목', '금', '토'];
+
+      const DAY_MODES = [
+        { id: 'weekday', label: '평일', hint: '기상·아침·점심(도시락/외식)·저녁 + 업무·운동·독서·휴식 풀코스' },
+        { id: 'holiday', label: '휴일', hint: '늦잠·브런치·저녁(고기 굽기/외식) + 도서관·산책·영화·휴식 풀코스' },
+        { id: 'travel',  label: '여행', hint: '기상·조식·현지 맛집·카페·관광·산책·액티비티·숙소 휴식 풀코스' },
+        { id: 'rest',    label: '방전·쉬기', hint: '느긋한 기상·편한 아점·저녁 + 낮잠·산책·영화·회복 풀코스' }
+      ];
+
+      const PROFILE_PRESETS = [
+        { id: 'worker',    label: '직장인', text: '직장인, 평일 저녁 여유, 미루는 편, 취미는 산책·독서' },
+        { id: 'homemaker', label: '주부',   text: '주부, 집안일·가족 돌봄 병행, 틈틈이 10~20분 가능, 체력·정리 관심' },
+        { id: 'founder',   label: '사업가', text: '사업가, 일정 유동적이고 결정할 일 많음, 틈새 운동·머리 식히기 필요' },
+        { id: 'pro',       label: '전문직', text: '전문직, 집중 업무로 피로 누적, 짧은 휴식·체력 관리·독서 관심' },
+        { id: 'student',   label: '학생',   text: '학생, 공부·과제 병행, 집중력 관리·가벼운 산책·취미 필요' }
+      ];
+
+      // 모드별 아침 기상~취침 풀코스 식사·활동 랜덤 풀 (다시 짜기 시 매번 색다른 조합 생성)
+      const DAY_FULL_POOLS = {
+        weekday: [
+          { slot: 7 * 60 + 30,  dur: 20, role: 'wake',  items: ['기상 & 물 한 잔·5분 스트레칭', '기상 & 창문 열고 가볍게 몸 풀기', '기상 & 따뜻한 물·샤워로 시작'] },
+          { slot: 8 * 60 + 10,  dur: 20, role: 'meal',  items: ['아침: 토스트 & 따뜻한 커피', '아침: 그릭요거트·과일 간단 식사', '아침: 계란후라이 & 밥 간단 집밥', '아침: 김밥·우유로 가볍게 먹기'] },
+          { slot: 10 * 60,      dur: 60, role: 'act',   items: ['오전 핵심 할 일 집중 타임', '중요한 일 1가지 먼저 해치우기', '밀린 업무·메시지 정리 타임', '집중해서 오늘 메인 과제 진행'] },
+          { slot: 12 * 60 + 15, dur: 50, role: 'meal',  items: ['점심: 든든한 도시락 먹기', '점심: 동네 백반·국밥 외식', '점심: 샐러드·샌드위치 가볍게', '점심: 따끈한 국수·덮밥 한 그릇'] },
+          { slot: 13 * 60 + 20, dur: 20, role: 'gap',   items: ['점심 후 15분 바깥 산책하기', '커피 한 잔 & 15분 머리 식히기', '잠깐 눈 감고 15분 짧은 휴식'] },
+          { slot: 15 * 60,      dur: 50, role: 'act',   items: ['오후 할 일·잔업 차분히 마무리', '미뤄둔 연락·잡무 한 번에 처리', '자료 조사·정리 50분 집중', '중간 점검 & 남은 일 쪼개기'] },
+          { slot: 18 * 60 + 30, dur: 50, role: 'meal',  items: ['저녁: 따뜻한 집밥 챙겨 먹기', '저녁: 동네 식당에서 편하게 외식', '저녁: 간단 밀키트·볶음밥 요리', '저녁: 단백질 위주 가벼운 식사'] },
+          { slot: 20 * 60,      dur: 40, role: 'gap',   items: ['동네 30분 빠르게 걷기·운동', '좋아하는 책 30분 읽기', '홈트·유산소 30분 땀 빼기', '영화·드라마 한 편 보며 쉬기', '근처 카페·서점 가볍게 들르기'] },
+          { slot: 22 * 60,      dur: 20, role: 'sleep', items: ['내일 할 일 1줄 메모 & 취침 준비', '따뜻한 샤워 후 폰 멀리 두기', '가벼운 스트레칭 & 하루 마무리'] }
+        ],
+        holiday: [
+          { slot: 9 * 60 + 30,  dur: 20, role: 'wake',  items: ['느긋하게 기상 & 물 한 잔', '늦잠 후 기상·기지개 켜며 환기', '여유롭게 일어나 침구 정리'] },
+          { slot: 10 * 60 + 30, dur: 50, role: 'meal',  items: ['늦은 브런치: 팬케이크·계란·커피', '늦은 브런치: 베이글·스프·라떼', '늦은 브런치: 김치볶음밥 & 아이스커피', '늦은 브런치: 동네 브런치 카페 외식', '늦은 브런치: 프렌치토스트 & 과일'] },
+          { slot: 12 * 60 + 30, dur: 60, role: 'act',   items: ['동네 도서관 가서 책 고르고 읽기', '공원·하천 따라 1시간 여유 산책', '헬스·러닝·수영으로 상쾌하게 운동', '근처 전시·소품샵·서점 구경하기', '집 안 한 구역만 음악 틀고 정리'] },
+          { slot: 14 * 60 + 30, dur: 40, role: 'gap',   items: ['분위기 좋은 카페에서 디저트·휴식', '집에서 낮잠 30분 & 아무것도 안 하기', '커피 내리고 좋아하는 책 40분 독서', '장보러 마트·시장 천천히 구경'] },
+          { slot: 16 * 60,      dur: 90, role: 'act',   items: ['보고 싶던 영화 한 편 정주행', '취미 활동·만들기·그림에 몰입', '영화관 나들이 또는 홈시네마', '도서관·카페에서 밀린 책 읽기', '자전거 타기·가벼운 야외 운동'] },
+          { slot: 18 * 60 + 30, dur: 60, role: 'meal',  items: ['저녁: 집에서 삼겹살·고기 굽기', '저녁: 동네 맛집에서 기분 좋게 외식', '저녁: 따끈한 샤브샤브·전골 요리', '저녁: 파스타·피자 시켜서 홈파티', '저녁: 해산물·회 포장해 느긋하게'] },
+          { slot: 20 * 60 + 30, dur: 40, role: 'gap',   items: ['저녁 소화 겸 밤바람 쐬며 산책', '잔잔한 음악 틀고 차 한 잔 마시기', '가벼운 요가·폼롤러로 몸 풀기', '보고 싶던 예능·다큐 편하게 보기'] },
+          { slot: 22 * 60,      dur: 20, role: 'sleep', items: ['따뜻한 샤워 & 다음 주 가볍게 준비', '오늘 좋았던 순간 1줄 적고 쉬기'] }
+        ],
+        travel: [
+          { slot: 8 * 60 + 30,  dur: 30, role: 'wake',  items: ['기상 & 상쾌하게 여행 외출 준비', '느긋하게 기상 & 오늘 동선 훑기'] },
+          { slot: 9 * 60 + 15,  dur: 45, role: 'meal',  items: ['아침: 숙소 조식 또는 로컬 베이커리', '아침: 현지 분위기 좋은 카페 브런치', '아침: 따뜻한 국물 요리로 든든하게'] },
+          { slot: 10 * 60 + 30, dur: 90, role: 'act',   items: ['대표 명소·골목 천천히 관광하기', '현지 시장·전시 공간 둘러보기', '풍경 좋은 산책로·전망대 구경'] },
+          { slot: 12 * 60 + 30, dur: 60, role: 'meal',  items: ['점심: 현지 대표 맛집 탐방하기', '점심: 지역 특산물 메뉴 즐기기', '점심: 로컬 인기 식당에서 든든하게'] },
+          { slot: 14 * 60,      dur: 45, role: 'gap',   items: ['뷰 좋은 카페에서 디저트 & 휴식', '현지 감성 카페서 사진 정리·쉬기', '길거리 간식 사 먹고 벤치서 쉬기'] },
+          { slot: 15 * 60 + 30, dur: 90, role: 'act',   items: ['현지 체험·액티비티 즐기기', '소품샵·기념품 구경 & 거리 산책', '공원·바다·호수 따라 느긋하게 걷기'] },
+          { slot: 18 * 60 + 30, dur: 70, role: 'meal',  items: ['저녁: 현지 고기·해산물 맛집 외식', '저녁: 야시장·로컬 펍에서 맛있는 저녁', '저녁: 분위기 좋은 식당에서 하루 만찬'] },
+          { slot: 20 * 60 + 15, dur: 45, role: 'gap',   items: ['야경 보며 가볍게 밤 산책하기', '숙소 복귀 후 야식·차 마시며 푹 쉬기', '오늘 찍은 사진 정리 & 족욕·휴식'] }
+        ],
+        rest: [
+          { slot: 9 * 60 + 30,  dur: 20, role: 'wake',  items: ['늦잠 자고 천천히 기상·물 한 잔', '알람 없이 일어나 창문 열어 환기'] },
+          { slot: 10 * 60 + 30, dur: 40, role: 'meal',  items: ['아점: 따뜻한 죽·토스트 편하게', '아점: 배달 브런치로 손 하나 안 대기', '아점: 간장계란밥·국 간단하게'] },
+          { slot: 12 * 60,      dur: 60, role: 'gap',   items: ['아무것도 안 하고 이불 속 푹 쉬기', '좋아하는 음악 틀어 두고 멍 때리기', '가볍게 낮잠 자며 에너지 충전'] },
+          { slot: 14 * 60 + 30, dur: 40, role: 'gap',   items: ['따뜻한 차 마시며 책 10쪽만 읽기', '동네 한 바퀴 20분 천천히 산책', '도서관·조용한 카페서 멍하니 쉬기'] },
+          { slot: 16 * 60,      dur: 80, role: 'act',   items: ['마음 편한 영화·애니 한 편 보기', '좋아하는 예능 보며 간식 타임', '폼롤러·스트레칭으로 뭉친 몸 풀기'] },
+          { slot: 18 * 60 + 30, dur: 50, role: 'meal',  items: ['저녁: 좋아하는 메뉴 배달로 편하게', '저녁: 따뜻한 국물 요리·외식 한 끼', '저녁: 고기·밀키트로 부담 없이 먹기'] },
+          { slot: 20 * 60 + 30, dur: 40, role: 'sleep', items: ['따뜻한 샤워 후 일찍 누워 쉬기', '눈앞 1가지만 5분 치우고 푹 쉬기', '폰 멀리 두고 잔잔한 소리로 취침 준비'] }
+        ]
+      };
 
       const QUICK_SPLIT_TOPICS = [
         {
@@ -216,7 +275,7 @@
           ]
         },
         {
-          keywords: ['학교', '어린이집', '유치원', '학원', '돌봄', '아이', '등하원', '육아', '이모님'],
+          keywords: ['학교', '어린이집', '유치원', '학원', '돌봄', '아이', '등하원', '주부', '이모님'],
           steps: [
             { title: '핵심 조건 3가지 메모', durationMin: 10 },
             { title: '후보 2곳 장단점 비교', durationMin: 20, thinking: true },
@@ -293,17 +352,17 @@
       ];
 
       const RECOMMEND_POOL = [
-        { keywords: ['직장', '회사', '업무', '출근'], title: '내일 가장 중요한 일 1줄 메모', durationMin: 10, reason: '내일 아침 시작 부담 줄이기' },
+        { keywords: ['직장', '회사', '업무', '출근', '전문직'], title: '내일 가장 중요한 일 1줄 메모', durationMin: 10, reason: '내일 아침 시작 부담 줄이기' },
         { keywords: ['운동', '체력', '건강', '산책', '다이어트'], title: '동네 15분 가볍게 산책하기', durationMin: 20, reason: '기분 전환과 체력 회복' },
-        { keywords: ['독서', '책', '공부', '영어', '자기계발'], title: '관심 있는 책·아티클 10분 읽기', durationMin: 10, reason: '부담 없이 하루 10분 쌓기' },
-        { keywords: ['육아', '아이', '가족', '부모'], title: '가족·아이 다음 주 일정 1번 확인', durationMin: 10, reason: '놓치기 쉬운 일정 미리 점검' },
-        { keywords: ['정리', '청소', '집', '미루'], title: '눈앞에 보이는 쓰레기 1봉지 비우기', durationMin: 10, reason: '가장 작은 시작으로 탄력 붙이기' },
-        { keywords: ['돈', '재테크', '가계부', '프리랜서', '사업'], title: '이번 주 지출·구독 5분 훑어보기', durationMin: 10, reason: '새는 돈 가볍게 점검' },
-        { keywords: ['휴식', '피곤', '수면', '스트레스', '번아웃'], title: '물 한 잔 마시고 10분 폰 내려놓기', durationMin: 10, reason: '과부하된 머리 잠시 식히기' },
-        { keywords: ['연락', '친구', '관계', '모임'], title: '미뤄둔 사람 1명에게 안부 톡 보내기', durationMin: 10, reason: '마음에 걸리던 일 가볍게 털기' },
-        { keywords: ['요리', '식단', '건강', '자취'], title: '냉장고 열어 내일 먹을 것 1개 정하기', durationMin: 10, reason: '식사 고민 시간 줄이기' },
-        { keywords: ['취미', '음악', '영화', '그림', '글'], title: '좋아하는 취미 딱 20분만 즐기기', durationMin: 20, reason: '의무 말고 나만의 충전 시간' },
-        { keywords: ['이직', '포트폴리오', '이력서', '커리어'], title: '최근 내가 잘한 일 2줄 적어두기', durationMin: 10, reason: '이력·자신감 재료 모으기' },
+        { keywords: ['독서', '책', '공부', '영어', '자기계발', '학생', '과제'], title: '관심 있는 책·자료 15분 집중해 읽기', durationMin: 20, reason: '부담 없이 하루 작은 집중 쌓기' },
+        { keywords: ['주부', '아이', '가족', '부모', '집안일'], title: '가족·집안 다음 주 일정 1번 확인', durationMin: 10, reason: '놓치기 쉬운 일정 미리 점검' },
+        { keywords: ['정리', '청소', '집', '미루', '주부'], title: '눈앞에 보이는 쓰레기 1봉지 비우기', durationMin: 10, reason: '가장 작은 시작으로 탄력 붙이기' },
+        { keywords: ['돈', '재테크', '가계부', '사업가', '사업'], title: '이번 주 지출·정산 5분 훑어보기', durationMin: 10, reason: '중요한 숫자 가볍게 점검' },
+        { keywords: ['휴식', '피곤', '수면', '스트레스', '번아웃', '전문직'], title: '물 한 잔 마시고 10분 폰 내려놓기', durationMin: 10, reason: '과부하된 머리 잠시 식히기' },
+        { keywords: ['연락', '친구', '관계', '모임', '사업가'], title: '미뤄둔 사람 1명에게 안부 톡 보내기', durationMin: 10, reason: '마음에 걸리던 일 가볍게 털기' },
+        { keywords: ['요리', '식단', '건강', '자취', '주부'], title: '냉장고 열어 내일 먹을 것 1개 정하기', durationMin: 10, reason: '식사 고민 시간 줄이기' },
+        { keywords: ['취미', '음악', '영화', '그림', '글', '학생'], title: '좋아하는 취미 딱 20분만 즐기기', durationMin: 20, reason: '의무 말고 나만의 충전 시간' },
+        { keywords: ['이직', '포트폴리오', '이력서', '커리어', '사업가', '전문직'], title: '최근 잘한 일·아이디어 2줄 적어두기', durationMin: 10, reason: '중요한 흐름 놓치지 않기' },
         { keywords: [], title: '지금 책상·식탁 위 1구역만 10분 치우기', durationMin: 10, reason: '시야가 깔끔해지면 집중도 상승' }
       ];
 
@@ -348,6 +407,11 @@
 
       function isValidDateStr(str) {
         return typeof str === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(str);
+      }
+
+      function getDefaultDayMode(dateStr) {
+        const dow = parseDateStr(dateStr).getDay();
+        return (dow === 0 || dow === 6) ? 'holiday' : 'weekday';
       }
 
       function formatDateHeader(str) {
@@ -513,6 +577,97 @@
         return { title: picked.title, durationMin: picked.durationMin, reason: picked.reason };
       }
 
+      /* ================= 하루 짜기 빈 시간 배치 엔진 ================= */
+      function getDayPlanWindow(dateStr, mode = 'weekday') {
+        const startMap = { weekday: 7 * 60 + 15, holiday: 9 * 60, travel: 8 * 60, rest: 9 * 60 };
+        const startMin = startMap[mode] ?? (8 * 60);
+        const endMin = 23 * 60 + 30;
+        return { isToday: dateStr === getTodayStr(), startMin, endMin };
+      }
+
+      function findNonOverlappingSlot(preferredMin, durMin, busyIntervals, minStart, maxEnd) {
+        const safeDur = normDur(durMin, 20);
+        const latest = maxEnd - safeDur;
+        if (latest < minStart) return null;
+
+        const hasConflict = (start, buf) => {
+          const end = start + safeDur;
+          return busyIntervals.some(([bs, be]) => start < be + buf && end + buf > bs);
+        };
+
+        const pref = Math.max(minStart, Math.min(latest, Math.round(preferredMin / 5) * 5));
+        if (!hasConflict(pref, 10)) return pref;
+
+        for (let delta = 15; delta <= 180; delta += 15) {
+          if (pref + delta <= latest && !hasConflict(pref + delta, 10)) return pref + delta;
+          if (pref - delta >= minStart && !hasConflict(pref - delta, 10)) return pref - delta;
+        }
+        for (let t = minStart; t <= latest; t += 15) {
+          if (!hasConflict(t, 10)) return t;
+        }
+        for (let t = minStart; t <= latest; t += 10) {
+          if (!hasConflict(t, 0)) return t;
+        }
+        return null;
+      }
+
+      function pickVariedItem(candidates, avoidSet, immediateSet) {
+        const fresh = candidates.filter((c) => !avoidSet.has(c));
+        if (fresh.length) return fresh[Math.floor(Math.random() * fresh.length)];
+        const nonImmediate = candidates.filter((c) => !immediateSet.has(c));
+        const source = nonImmediate.length ? nonImmediate : candidates;
+        return source[Math.floor(Math.random() * source.length)];
+      }
+
+      function buildLocalDayPlan(mode, dateStr, includeLater, avoidTitles = [], immediateTitles = []) {
+        const { startMin, endMin } = getDayPlanWindow(dateStr, mode);
+        const busy = state.tasks
+          .filter((t) => t.date === dateStr && !t.done && normStartMin(t.startMin) !== null)
+          .map((t) => [t.startMin, t.startMin + normDur(t.durationMin, 10)]);
+        const existingTitles = new Set(state.tasks.filter((t) => t.date === dateStr).map((t) => t.title.trim()));
+        const avoidSet = new Set([...avoidTitles, ...existingTitles]);
+        const immediateSet = new Set(immediateTitles);
+
+        const laterQueue = (includeLater && (mode === 'weekday' || mode === 'holiday'))
+          ? state.tasks.filter((t) => t.date === null && !t.done).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).slice(0, 2)
+          : [];
+
+        const slots = DAY_FULL_POOLS[mode] || DAY_FULL_POOLS.weekday;
+        const usedBusy = busy.map((b) => [...b]);
+        const result = [];
+        let laterIdx = 0;
+
+        for (const s of slots) {
+          let title = '';
+          let durationMin = s.dur;
+          let laterId = null;
+
+          if (s.role === 'act' && laterIdx < laterQueue.length) {
+            const lt = laterQueue[laterIdx++];
+            title = lt.title;
+            durationMin = normDur(lt.durationMin, s.dur);
+            laterId = lt.id;
+          } else {
+            title = pickVariedItem(s.items, avoidSet, immediateSet);
+            avoidSet.add(title);
+          }
+
+          const jitter = s.role === 'wake' ? 0 : (Math.floor(Math.random() * 3) - 1) * 10;
+          const placed = findNonOverlappingSlot(s.slot + jitter, durationMin, usedBusy, startMin, endMin);
+          if (placed === null) continue;
+          usedBusy.push([placed, placed + durationMin]);
+          result.push({
+            id: uid(),
+            checked: true,
+            title,
+            startMin: placed,
+            durationMin,
+            laterId
+          });
+        }
+        return result.sort((a, b) => a.startMin - b.startMin);
+      }
+
       /* ================= 선택적 Gemini 3.5 Flash-Lite 연동 ================= */
       let memoryApiKey = '';
       let apiStorageBlocked = false;
@@ -544,7 +699,7 @@
         }
       }
 
-      async function callGeminiJson(prompt) {
+      async function callGeminiJson(prompt, temperature = 0.85) {
         const key = getApiKey();
         if (!key) return { ok: false, error: 'NO_KEY' };
         try {
@@ -553,7 +708,7 @@
             headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
             body: JSON.stringify({
               contents: [{ parts: [{ text: prompt }] }],
-              generationConfig: { responseMimeType: 'application/json' }
+              generationConfig: { responseMimeType: 'application/json', temperature }
             })
           });
           const data = await res.json().catch(() => ({}));
@@ -584,13 +739,23 @@
         showPast: false,
         showLater: true,
         isSplitting: false,
-        // 얇은 인라인 AI 추천 카드 상태
+        // 인라인 AI 추천 / 하루 짜기 카드 상태
         recOpen: false,
+        recTab: 'single', // 'single' | 'day'
         recItem: null,
         recHistory: [],
         recLoading: false,
         recEditingProfile: false,
         recSkippedProfile: false,
+        recDraftPresetId: 'worker',
+        settingsDraftPresetId: 'worker',
+        dayMode: getDefaultDayMode(getTodayStr()),
+        dayModeManual: false,
+        dayIncludeLater: true,
+        dayPlan: null,
+        dayPlanLoading: false,
+        dayPlanVersion: 0,
+        dayPlanPrevTitles: [],
         // 모달 1 (task | settings)
         editorMode: null,
         editingId: null,
@@ -598,14 +763,26 @@
         // 모달 2 (VS)
         activeDecisionId: null,
         vsDur: 20,
-        vsPlace: 'top' // 'now' | 'top' | 'bottom'
+        vsPlace: 'top'
       };
+
+      function getPresetById(id) {
+        return PROFILE_PRESETS.find((p) => p.id === id) || PROFILE_PRESETS[0];
+      }
+
+      function getEffectiveProfile() {
+        const own = String(state?.profile || '').trim();
+        if (own) return own;
+        if (state?.profilePresetId) return getPresetById(state.profilePresetId).text;
+        return '';
+      }
 
       function createDefaultState() {
         const today = getTodayStr();
         return {
           defaultDur: 10,
           profile: '',
+          profilePresetId: '',
           tasks: [
             { id: uid(), title: '스트레칭 & 물 한 잔', durationMin: 10, date: today, startMin: 8 * 60, order: 0, done: false, thinking: false, decisionId: null },
             { id: uid(), title: '치과 정기검진 전화', durationMin: 10, date: today, startMin: 10 * 60, order: 1, done: false, thinking: false, decisionId: null },
@@ -671,6 +848,7 @@
         return {
           defaultDur: normDur(raw?.defaultDur, 10),
           profile: String(raw?.profile || '').trim().slice(0, 300),
+          profilePresetId: PROFILE_PRESETS.some((p) => p.id === raw?.profilePresetId) ? raw.profilePresetId : '',
           tasks,
           decisions
         };
@@ -717,7 +895,7 @@
           undoSnapshot = null;
           saveState();
           renderAll();
-          if (ui.editorMode === 'settings') refreshSettingsPreserveKey();
+          if (ui.editorMode === 'settings') refreshSettingsPreserveDrafts();
           showToast('이전 상태로 되돌렸습니다.');
         } catch {}
       }
@@ -804,6 +982,14 @@
       function getMinUntimedOrder(dateStr) {
         const list = state.tasks.filter((t) => t.date === dateStr && !t.done && normStartMin(t.startMin) === null);
         return list.length ? Math.min(...list.map((t) => t.order ?? 0)) - 1 : 0;
+      }
+
+      function changeSelectedDate(nextDate) {
+        ui.selectedDate = nextDate;
+        ui.dayPlan = null;
+        ui.dayPlanPrevTitles = [];
+        if (!ui.dayModeManual) ui.dayMode = getDefaultDayMode(nextDate);
+        renderAll();
       }
 
       /* ================= 메인 렌더링 ================= */
@@ -940,7 +1126,11 @@
 
         const listEl = document.getElementById('day-list');
         if (!dayTasks.length) {
-          listEl.innerHTML = `<div class="rounded-lg border border-dashed border-neutral-300 bg-white px-4 py-6 text-center text-xs font-medium text-neutral-400">${shortLbl} 할 일이 비어 있습니다.<br/>위 입력창에 적어 보세요.</div>`;
+          listEl.innerHTML = `
+            <div class="rounded-lg border border-dashed border-neutral-300 bg-white px-4 py-6 text-center space-y-2">
+              <div class="text-xs font-medium text-neutral-400">${shortLbl} 할 일이 비어 있습니다.</div>
+              <button type="button" data-action="open-day-planner" class="h-7 px-3 rounded-md bg-neutral-900 hover:bg-neutral-700 text-white text-xs font-semibold select-none transition">${getApiKey() ? 'AI로 하루 짜기' : '하루 일정 짜기'}</button>
+            </div>`;
           return;
         }
 
@@ -1004,20 +1194,91 @@
             }));
           });
         }
+
         listEl.innerHTML = html.join('');
       }
 
       function renderLater() {
-        const later = state.tasks.filter((t) => t.date === null && !t.done).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-        document.getElementById('later-count').textContent = String(later.length);
+        const laterTasks = state.tasks
+          .filter((t) => t.date === null && !t.done)
+          .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+        document.getElementById('later-count').textContent = String(laterTasks.length);
         document.getElementById('later-arrow').textContent = ui.showLater ? '▾' : '▸';
-        const laterEl = document.getElementById('later-list');
-        laterEl.classList.toggle('hidden', !ui.showLater);
-        if (ui.showLater) {
-          laterEl.innerHTML = later.length
-            ? later.map((t) => buildTaskCardHtml(t, { mode: 'later' })).join('')
-            : `<div class="text-[11px] text-neutral-400 py-1.5">나중 할 일이 없습니다.</div>`;
+        const listEl = document.getElementById('later-list');
+        listEl.classList.toggle('hidden', !ui.showLater);
+        if (!ui.showLater) return;
+
+        if (!laterTasks.length) {
+          listEl.innerHTML = `<div class="rounded-md border border-dashed border-neutral-200 px-3 py-3 text-center text-[11px] text-neutral-400">나중에 할 일이 비어 있습니다.</div>`;
+          return;
         }
+        listEl.innerHTML = laterTasks.map((t) => buildTaskCardHtml(t, { mode: 'later' })).join('');
+      }
+
+      function syncRecProfilePreview() {
+        const inp = document.getElementById('rec-profile-input');
+        const prev = document.getElementById('rec-preset-preview');
+        const preset = getPresetById(ui.recDraftPresetId);
+        if (inp) inp.placeholder = `가상 예시: ${preset.text}`;
+
+        document.querySelectorAll('[data-action="rec-preset-profile"]').forEach((btn) => {
+          const on = btn.dataset.id === preset.id;
+          btn.className = `px-1.5 py-0.5 rounded border text-[10px] whitespace-nowrap shrink-0 select-none transition ${on
+            ? 'border-neutral-900 bg-neutral-100 text-neutral-900 font-semibold'
+            : 'border-neutral-200 bg-white hover:bg-neutral-100 text-neutral-500 font-medium'}`;
+        });
+
+        if (prev) {
+          const hasOwn = Boolean(inp && inp.value.trim());
+          prev.innerHTML = hasOwn
+            ? `<span class="truncate">가상 예시(${esc(preset.label)}): ${esc(preset.text)}</span><span class="flex items-center gap-2 shrink-0"><button type="button" data-action="rec-apply-preset" class="text-neutral-500 hover:text-neutral-900 underline underline-offset-2 select-none">채우기</button><button type="button" data-action="rec-clear-own" class="text-neutral-400 hover:text-neutral-900 underline underline-offset-2 select-none">비우기</button></span>`
+            : `<span class="truncate">검정: 내가 적은 내용 · 연한 글씨: 선택한 가상 예시(${esc(preset.label)})</span>`;
+        }
+      }
+
+      function syncSettingsProfilePreview() {
+        const inp = document.getElementById('ed-settings-profile');
+        const prev = document.getElementById('ed-settings-preset-preview');
+        const preset = getPresetById(ui.settingsDraftPresetId);
+        if (inp) inp.placeholder = `가상 예시: ${preset.text}`;
+
+        document.querySelectorAll('[data-action="ed-settings-preset"]').forEach((btn) => {
+          const on = btn.dataset.id === preset.id;
+          btn.className = `px-2 py-0.5 rounded border text-[10px] select-none transition ${on
+            ? 'border-neutral-900 bg-neutral-100 text-neutral-900 font-semibold'
+            : 'border-neutral-200 bg-white hover:bg-neutral-100 text-neutral-500 font-medium'}`;
+        });
+
+        if (prev) {
+          const hasOwn = Boolean(inp && inp.value.trim());
+          prev.innerHTML = hasOwn
+            ? `<span class="truncate">가상 예시(${esc(preset.label)}): ${esc(preset.text)}</span><span class="flex items-center gap-2 shrink-0"><button type="button" data-action="ed-settings-apply-preset" class="text-neutral-500 hover:text-neutral-900 underline underline-offset-2 select-none">채우기</button><button type="button" data-action="ed-settings-clear-own" class="text-neutral-400 hover:text-neutral-900 underline underline-offset-2 select-none">비우기</button></span>`
+            : `<span class="truncate">검정: 내 내용 · 연한 글씨: 가상 예시(${esc(preset.label)})</span>`;
+        }
+      }
+
+      function buildProfileSummaryBarHtml() {
+        const own = String(state.profile || '').trim();
+        const preset = state.profilePresetId ? getPresetById(state.profilePresetId) : null;
+        if (own) {
+          return `
+            <button type="button" data-action="rec-edit-profile" class="w-full flex items-center justify-between gap-2 px-2 py-1 rounded bg-neutral-50 hover:bg-neutral-100 border border-neutral-200 text-left select-none transition">
+              <span class="text-[11px] font-medium text-neutral-900 truncate">내 상황: ${esc(own)}</span>
+              <span class="text-[10px] font-semibold text-neutral-500 shrink-0">수정</span>
+            </button>`;
+        }
+        if (preset) {
+          return `
+            <button type="button" data-action="rec-edit-profile" class="w-full flex items-center justify-between gap-2 px-2 py-1 rounded bg-neutral-50 hover:bg-neutral-100 border border-neutral-200 text-left select-none transition">
+              <span class="text-[11px] font-normal text-neutral-400 truncate">가상(${esc(preset.label)}): ${esc(preset.text)}</span>
+              <span class="text-[10px] font-semibold text-neutral-500 shrink-0">수정</span>
+            </button>`;
+        }
+        return `
+          <button type="button" data-action="rec-edit-profile" class="w-full flex items-center justify-between gap-2 px-2 py-1 rounded bg-neutral-50 hover:bg-neutral-100 border border-dashed border-neutral-300 text-left select-none transition">
+            <span class="text-[11px] font-normal text-neutral-400 truncate">내 상황 미입력 · 눌러서 직업·상황 설정</span>
+            <span class="text-[10px] font-semibold text-neutral-600 shrink-0">입력</span>
+          </button>`;
       }
 
       function renderRecCard() {
@@ -1029,70 +1290,139 @@
         }
         el.classList.remove('hidden');
         const hasKey = Boolean(getApiKey());
+        const dayLbl = formatShortDate(ui.selectedDate);
 
+        // 내 상황 입력·수정 화면 (검정=내 내용 / 연한 글씨=직업별 가상 예시 · 언제든 여러 번 수정 가능)
         if (ui.recEditingProfile) {
+          const preset = getPresetById(ui.recDraftPresetId);
+          const ownVal = state.profile || '';
           el.innerHTML = `
             <div class="flex items-center justify-between gap-2">
-              <span class="text-[11px] font-semibold text-neutral-700">내 상황 1줄 (처음 1번만 · 민감정보 제외)</span>
+              <span class="text-[11px] font-semibold text-neutral-700">내 상황 1줄 (언제든 수정 · 민감정보 제외)</span>
               <button type="button" data-action="rec-close" aria-label="닫기" class="w-5 h-5 rounded hover:bg-neutral-100 text-neutral-400 hover:text-neutral-900 text-sm leading-none">&times;</button>
             </div>
-            <textarea id="rec-profile-input" rows="2" maxlength="300" placeholder="예: 30대 직장인, 평일 저녁 여유, 미루는 편, 취미는 산책·독서" class="w-full px-2 py-1.5 rounded border border-neutral-300 text-xs outline-none focus:border-neutral-900 resize-none leading-snug">${esc(state.profile || '')}</textarea>
-            <div class="flex items-center justify-between gap-1.5 flex-wrap">
-              <div class="flex items-center gap-1 flex-wrap">
-                <button type="button" data-action="rec-preset-profile" data-val="30대 직장인, 평일 저녁 여유, 미루는 편, 취미는 산책·독서" class="px-1.5 py-0.5 rounded border border-neutral-200 bg-neutral-50 hover:bg-neutral-100 text-[10px] font-medium">직장인</button>
-                <button type="button" data-action="rec-preset-profile" data-val="육아·집안일 병행, 틈틈이 10~20분 가능, 체력 관리·정리 관심" class="px-1.5 py-0.5 rounded border border-neutral-200 bg-neutral-50 hover:bg-neutral-100 text-[10px] font-medium">육아·가사</button>
-                <button type="button" data-action="rec-preset-profile" data-val="프리랜서, 시간 자유롭지만 집중력 기복 있음, 운동·재테크 관심" class="px-1.5 py-0.5 rounded border border-neutral-200 bg-neutral-50 hover:bg-neutral-100 text-[10px] font-medium">프리랜서</button>
+            <textarea id="rec-profile-input" rows="2" maxlength="300" placeholder="가상 예시: ${esc(preset.text)}" class="w-full px-2 py-1.5 rounded border border-neutral-300 text-xs text-neutral-900 placeholder:text-neutral-400 outline-none focus:border-neutral-900 resize-none leading-snug">${esc(ownVal)}</textarea>
+            <div id="rec-preset-preview" class="flex items-center justify-between gap-2 text-[10px] text-neutral-400 leading-snug"></div>
+            <div class="flex items-center justify-between gap-1.5 flex-nowrap pt-0.5">
+              <div class="flex items-center gap-1 flex-nowrap min-w-0 overflow-x-auto no-scrollbar">
+                ${PROFILE_PRESETS.map((p) => `<button type="button" data-action="rec-preset-profile" data-id="${p.id}" class="px-1.5 py-0.5 rounded border text-[10px] whitespace-nowrap shrink-0 select-none transition">${p.label}</button>`).join('')}
               </div>
               <div class="flex items-center gap-1 shrink-0">
-                <button type="button" data-action="rec-skip-profile" class="h-7 px-2 rounded border border-neutral-200 bg-white hover:bg-neutral-100 text-[11px] font-medium text-neutral-600 select-none">건너뛰기</button>
-                <button type="button" data-action="rec-save-profile" class="h-7 px-2.5 rounded bg-neutral-900 hover:bg-neutral-700 text-white text-[11px] font-semibold select-none">추천받기</button>
+                <button type="button" data-action="rec-skip-profile" class="h-7 px-2 rounded border border-neutral-200 bg-white hover:bg-neutral-100 text-[11px] font-medium text-neutral-600 whitespace-nowrap select-none">${getEffectiveProfile() ? '취소' : '건너뛰기'}</button>
+                <button type="button" data-action="rec-save-profile" class="h-7 px-2.5 rounded bg-neutral-900 hover:bg-neutral-700 text-white text-[11px] font-semibold whitespace-nowrap select-none">적용</button>
               </div>
             </div>`;
+          syncRecProfilePreview();
           return;
         }
 
-        if (ui.recLoading || !ui.recItem) {
+        // 공통 상단 탭: [1개 추천] [하루 짜기] + 닫기
+        const tabBarHtml = `
+          <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-neutral-100">
+            <div class="inline-flex rounded bg-neutral-100 p-0.5">
+              <button type="button" data-action="rec-tab" data-tab="single" class="px-2 py-0.5 rounded text-[11px] font-semibold select-none transition ${ui.recTab === 'single' ? 'bg-neutral-900 text-white' : 'text-neutral-600 hover:text-neutral-900'}">1개 추천</button>
+              <button type="button" data-action="rec-tab" data-tab="day" class="px-2 py-0.5 rounded text-[11px] font-semibold select-none transition ${ui.recTab === 'day' ? 'bg-neutral-900 text-white' : 'text-neutral-600 hover:text-neutral-900'}">하루 짜기</button>
+            </div>
+            <button type="button" data-action="rec-close" aria-label="닫기" class="w-5 h-5 rounded hover:bg-neutral-100 text-neutral-400 hover:text-neutral-900 text-sm leading-none">&times;</button>
+          </div>`;
+
+        const profileBarHtml = buildProfileSummaryBarHtml();
+
+        /* ---- 탭 1: 1개 추천 ---- */
+        if (ui.recTab === 'single') {
+          if (ui.recLoading || !ui.recItem) {
+            el.innerHTML = `${tabBarHtml}${profileBarHtml}<div class="text-xs text-neutral-500 py-1">${hasKey ? '내 상황에 맞는 할 일을 고르는 중...' : '추천을 불러오는 중...'}</div>`;
+            return;
+          }
+          const rec = ui.recItem;
           el.innerHTML = `
-            <div class="flex items-center justify-between gap-2 py-0.5">
-              <span class="text-xs text-neutral-500">${hasKey ? '내 상황에 맞는 할 일을 고르는 중...' : '추천을 불러오는 중...'}</span>
-              <button type="button" data-action="rec-close" aria-label="닫기" class="w-5 h-5 rounded hover:bg-neutral-100 text-neutral-400 hover:text-neutral-900 text-sm leading-none">&times;</button>
-            </div>`;
-          return;
-        }
-
-        const rec = ui.recItem;
-        const dayLbl = formatShortDate(ui.selectedDate);
-        el.innerHTML = `
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0 flex-1">
+            ${tabBarHtml}
+            ${profileBarHtml}
+            <div class="min-w-0">
               <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600 text-[10px] font-semibold shrink-0">${hasKey ? 'AI 추천' : '추천'}</span>
                 <span class="text-[13px] font-semibold text-neutral-900 leading-snug break-words">${esc(rec.title)}</span>
                 <span class="text-[11px] text-neutral-400 tabular-nums shrink-0">${formatDur(rec.durationMin)}</span>
               </div>
               ${rec.reason ? `<p class="text-[11px] text-neutral-500 mt-0.5 leading-snug">${esc(rec.reason)}</p>` : ''}
             </div>
-            <button type="button" data-action="rec-close" aria-label="닫기" class="w-5 h-5 rounded hover:bg-neutral-100 text-neutral-400 hover:text-neutral-900 text-sm leading-none shrink-0">&times;</button>
-          </div>
-          <div class="flex items-center justify-between gap-1.5 pt-0.5">
-            <button type="button" data-action="rec-edit-profile" class="text-[11px] font-medium text-neutral-400 hover:text-neutral-900 underline underline-offset-2 shrink-0 select-none">내 정보</button>
-            <div class="flex items-center gap-1 shrink-0">
+            <div class="flex items-center justify-end gap-1 pt-0.5">
               <button type="button" data-action="rec-next" class="h-7 px-2 rounded border border-neutral-200 bg-white hover:bg-neutral-100 text-[11px] font-semibold text-neutral-700 whitespace-nowrap select-none">다른 거</button>
               <button type="button" data-action="rec-add-later" class="h-7 px-2 rounded border border-neutral-200 bg-white hover:bg-neutral-100 text-[11px] font-semibold text-neutral-700 whitespace-nowrap select-none">나중으로</button>
               <button type="button" data-action="rec-add-day" class="h-7 px-2.5 rounded bg-neutral-900 hover:bg-neutral-700 text-white text-[11px] font-semibold whitespace-nowrap select-none">${dayLbl} 넣기</button>
+            </div>`;
+          return;
+        }
+
+        /* ---- 탭 2: 하루 짜기 (온종일 풀코스 추천) ---- */
+        const modeMeta = DAY_MODES.find((m) => m.id === ui.dayMode) || DAY_MODES[0];
+        const existingCount = state.tasks.filter((t) => t.date === ui.selectedDate && !t.done && normStartMin(t.startMin) !== null).length;
+        const laterCount = state.tasks.filter((t) => t.date === null && !t.done).length;
+        const showLaterOpt = laterCount > 0 && (ui.dayMode === 'weekday' || ui.dayMode === 'holiday');
+
+        const modeChipsHtml = `
+          <div class="grid grid-cols-4 gap-1">
+            ${DAY_MODES.map((m) => `
+              <button type="button" data-action="day-mode" data-mode="${m.id}" class="h-7 rounded border text-[11px] font-semibold whitespace-nowrap select-none transition ${ui.dayMode === m.id ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-100'}">${m.label}</button>
+            `).join('')}
+          </div>`;
+
+        if (ui.dayPlanLoading) {
+          el.innerHTML = `
+            ${tabBarHtml}
+            ${profileBarHtml}
+            ${modeChipsHtml}
+            <div class="text-xs text-neutral-500 py-1.5">${dayLbl} ${modeMeta.label} 풀코스(기상·식사·활동)를 짜는 중...</div>`;
+          return;
+        }
+
+        if (!ui.dayPlan) {
+          el.innerHTML = `
+            ${tabBarHtml}
+            ${profileBarHtml}
+            ${modeChipsHtml}
+            <div class="text-[11px] text-neutral-500 leading-snug space-y-1">
+              <div>${esc(modeMeta.hint)}</div>
+              <div class="text-neutral-400">아침 기상부터 저녁 마무리까지 풀코스 배치${existingCount ? ` · 기존 일정 ${existingCount}개 피해서 배치` : ''}</div>
             </div>
+            ${showLaterOpt ? `
+              <label class="inline-flex items-center gap-1.5 text-[11px] font-medium text-neutral-700 cursor-pointer select-none">
+                <input id="chk-day-later" type="checkbox" ${ui.dayIncludeLater ? 'checked' : ''} class="w-3.5 h-3.5 accent-neutral-900" />
+                <span>나중 할 일(${laterCount}개) 중 1~2개 섞기</span>
+              </label>` : ''}
+            <div class="flex items-center justify-end pt-0.5">
+              <button type="button" data-action="day-generate" class="h-7 px-3 rounded bg-neutral-900 hover:bg-neutral-700 text-white text-[11px] font-semibold whitespace-nowrap select-none">${dayLbl} 하루 풀코스 짜기</button>
+            </div>`;
+          return;
+        }
+
+        const checkedCount = ui.dayPlan.filter((x) => x.checked).length;
+        el.innerHTML = `
+          ${tabBarHtml}
+          ${profileBarHtml}
+          ${modeChipsHtml}
+          <div class="max-h-64 overflow-y-auto thin-scroll space-y-1 pr-0.5">
+            ${ui.dayPlan.length
+              ? ui.dayPlan.map((it) => `
+                  <label class="flex items-center gap-2 px-2 py-1.5 rounded border ${it.checked ? 'border-neutral-200 bg-neutral-50/70 text-neutral-900' : 'border-neutral-100 bg-white text-neutral-400'} cursor-pointer select-none">
+                    <input type="checkbox" data-day-pick="${esc(it.id)}" ${it.checked ? 'checked' : ''} class="w-3.5 h-3.5 accent-neutral-900 shrink-0" />
+                    <span class="text-[11px] font-semibold tabular-nums whitespace-nowrap shrink-0 ${it.checked ? 'text-neutral-700' : 'text-neutral-400'}">${formatAmPm(it.startMin)}</span>
+                    <span class="text-xs font-medium truncate flex-1">${esc(it.title)}</span>
+                    ${it.laterId ? `<span class="px-1 py-0.5 rounded bg-neutral-200 text-neutral-700 text-[10px] font-semibold shrink-0">나중</span>` : ''}
+                    <span class="text-[10px] text-neutral-400 tabular-nums shrink-0">${formatDur(it.durationMin)}</span>
+                  </label>`).join('')
+              : `<div class="text-xs text-neutral-400 py-1">빈 시간이 부족합니다. 기존 일정을 정리하거나 다른 날짜로 짜 보세요.</div>`}
+          </div>
+          <div class="flex items-center justify-between gap-1.5 pt-0.5">
+            <button type="button" data-action="day-regenerate" class="h-7 px-2.5 rounded border border-neutral-300 bg-white hover:bg-neutral-100 text-[11px] font-semibold text-neutral-800 whitespace-nowrap select-none">다시 짜기</button>
+            <button type="button" data-action="day-commit" ${checkedCount === 0 ? 'disabled' : ''} class="h-7 px-2.5 rounded bg-neutral-900 hover:bg-neutral-700 disabled:opacity-40 text-white text-[11px] font-semibold whitespace-nowrap select-none">${dayLbl}에 넣기 (${checkedCount}개)</button>
           </div>`;
       }
 
       function renderComposer() {
+        const input = document.getElementById('dump-input');
+        const hasText = Boolean(input && input.value.trim());
         const hasKey = Boolean(getApiKey());
-        const dumpInp = document.getElementById('dump-input');
-        const hasText = Boolean(dumpInp && dumpInp.value.trim());
-        if (dumpInp) {
-          dumpInp.placeholder = hasKey
-            ? '할 일 적기 · 비어 있으면 AI 추천'
-            : '할 일 적기 · 비어 있으면 할 일 추천';
-        }
+
         document.getElementById('composer-actions').classList.toggle('hidden', !(hasText || ui.trayOpen));
         document.getElementById('input-tray').classList.toggle('hidden', !ui.trayOpen);
         document.querySelectorAll('.dur-btn').forEach((b) => {
@@ -1108,7 +1438,7 @@
         splitBtn.textContent = ui.isSplitting ? '쪼개는 중...' : (hasKey ? 'AI로 쪼개기' : '빠른 쪼개기');
         splitBtn.disabled = ui.isSplitting;
         const mainBtn = document.getElementById('btn-add');
-        mainBtn.disabled = ui.isSplitting || ui.recLoading;
+        mainBtn.disabled = ui.isSplitting || ui.recLoading || ui.dayPlanLoading;
         mainBtn.textContent = hasText ? '추가' : (hasKey ? 'AI 추천' : '할 일 추천');
         renderRecCard();
       }
@@ -1202,19 +1532,26 @@
           : `${items.length}개로 나눠 추가했습니다.`, true);
       }
 
-      /* ================= 얇은 인라인 1개씩 추천 ================= */
-      function triggerInlineRecommend() {
+      /* ================= 얇은 인라인 1개 추천 & 하루 짜기 ================= */
+      function triggerInlineRecommend(initialTab = 'single') {
         ui.trayOpen = false;
         ui.recOpen = true;
-        if (!state.profile && !ui.recSkippedProfile) {
+        ui.recTab = initialTab;
+        if (!ui.dayModeManual) ui.dayMode = getDefaultDayMode(ui.selectedDate);
+        if (!getEffectiveProfile() && !ui.recSkippedProfile) {
+          ui.recDraftPresetId = state.profilePresetId || 'worker';
           ui.recEditingProfile = true;
           renderComposer();
           setTimeout(() => document.getElementById('rec-profile-input')?.focus(), 40);
           return;
         }
         ui.recEditingProfile = false;
-        ui.recItem = null;
-        requestNextRecommendation();
+        if (initialTab === 'single') {
+          ui.recItem = null;
+          requestNextRecommendation();
+        } else {
+          renderComposer();
+        }
       }
 
       async function requestNextRecommendation() {
@@ -1224,6 +1561,7 @@
 
         const existingTitles = state.tasks.filter((t) => !t.done).map((t) => t.title);
         const avoidTitles = [...new Set([...ui.recHistory, ...existingTitles])];
+        const profileText = getEffectiveProfile();
 
         let rec = null;
         let apiErr = null;
@@ -1231,7 +1569,7 @@
           const nowStr = `${formatDateHeader(getTodayStr()).label} ${formatAmPm(getNowMin())}`;
           const res = await callGeminiJson(
             `한국어 ADHD 라이프 코치 역할. 사용자 상황에 맞춰 지금 부담 없이 할 만한 현실적인 할 일 딱 1개만 추천해 JSON 객체로만 반환.
-사용자 정보: "${state.profile || '정보 없음 (보통의 일상 기준)'}"
+사용자 정보: "${profileText || '정보 없음 (보통의 일상 기준)'}"
 현재 시각: ${nowStr}
 중복 제외 목록: ${avoidTitles.slice(-20).join(', ') || '없음'}
 형식: {"title":"18자 이내 구체적 행동","durationMin":10,"reason":"18자 이내 추천 이유"}`
@@ -1247,7 +1585,7 @@
           }
         }
 
-        if (!rec) rec = pickLocalRecommendation(state.profile, avoidTitles);
+        if (!rec) rec = pickLocalRecommendation(profileText, avoidTitles);
         ui.recLoading = false;
         ui.recItem = rec;
         ui.recHistory = [...ui.recHistory.slice(-19), rec.title];
@@ -1278,6 +1616,149 @@
         showToast(targetDate
           ? `'${title}' ${formatShortDate(targetDate)}에 추가됨 (미정을 눌러 시각 지정)`
           : `'${title}' 나중 할 일에 추가됨`, true);
+      }
+
+      async function generateFullDayPlan(isRegenerate = false) {
+        if (ui.dayPlanLoading) return;
+        const mode = ui.dayMode;
+        const dateStr = ui.selectedDate;
+        const includeLater = ui.dayIncludeLater && (mode === 'weekday' || mode === 'holiday');
+        const { startMin, endMin } = getDayPlanWindow(dateStr, mode);
+
+        let immediatePrev = [];
+        if (isRegenerate && Array.isArray(ui.dayPlan) && ui.dayPlan.length) {
+          immediatePrev = ui.dayPlan.filter((x) => !x.laterId).map((x) => x.title);
+          ui.dayPlanPrevTitles = [...new Set([...ui.dayPlanPrevTitles.slice(-18), ...immediatePrev])];
+        } else if (!isRegenerate) {
+          ui.dayPlanPrevTitles = [];
+        }
+        ui.dayPlanVersion += 1;
+
+        ui.dayPlanLoading = true;
+        ui.dayPlan = null;
+        renderComposer();
+
+        const busyTasks = state.tasks
+          .filter((t) => t.date === dateStr && !t.done && normStartMin(t.startMin) !== null)
+          .sort((a, b) => a.startMin - b.startMin);
+        const busyIntervals = busyTasks.map((t) => [t.startMin, t.startMin + normDur(t.durationMin, 10)]);
+        const laterTasks = includeLater
+          ? state.tasks.filter((t) => t.date === null && !t.done).slice(0, 5)
+          : [];
+        const laterMap = new Map(laterTasks.map((t) => [t.id, t]));
+
+        let plan = null;
+        let apiErr = null;
+
+        try {
+          if (getApiKey()) {
+            const modeLabel = (DAY_MODES.find((m) => m.id === mode) || DAY_MODES[0]).label;
+            const modeRule = mode === 'holiday'
+              ? '휴일 풀코스: 늦잠 기상 -> 늦은 브런치(예: 팬케이크·토스트·브런치카페) -> 오후 사이사이 즐거운 활동(도서관 가기·산책·운동·카페·영화 보기·독서 등) -> 맛있는 저녁(예: 고기 굽기·외식·홈파티) -> 저녁 휴식·취침 준비까지 7~9개 구성.'
+              : (mode === 'travel'
+                  ? '여행 풀코스: 특정 지역·가게 이름은 지어내지 말고, 기상 -> 조식/로컬 브런치 -> 오전 관광 -> 현지 맛집 점심 -> 카페 휴식 -> 오후 액티비티/산책 -> 현지 맛집 저녁 -> 밤 산책·숙소 휴식까지 7~9개 구성.'
+                  : (mode === 'rest'
+                      ? '방전·쉬기 풀코스: 부담 0. 늦은 기상 -> 편한 아점(배달/간단식) -> 푹 쉬기·낮잠 -> 가벼운 산책·독서·영화 보기 -> 편한 저녁(배달/외식/따뜻한 국물) -> 일찍 취침 준비까지 6~7개 느슨하게 구성.'
+                      : '평일 풀코스: 아침 기상 -> 간단 아침 -> 오전 집중/할 일 -> 점심(도시락·외식 등 구체적 메뉴 제안) -> 짧은 산책/휴식 -> 오후 할 일 -> 저녁 식사 -> 저녁 운동·독서·영화·휴식 -> 취침 준비까지 7~9개 구성.'));
+
+            const busyDesc = busyTasks.length
+              ? busyTasks.map((t) => `${minToHHMM(t.startMin)}~${minToHHMM(t.startMin + normDur(t.durationMin, 10))} (${t.title})`).join(', ')
+              : '없음';
+            const laterDesc = laterTasks.length
+              ? laterTasks.map((t) => `id:${t.id}|${t.title}(${t.durationMin}분)`).join(', ')
+              : '없음';
+            const avoidDesc = ui.dayPlanPrevTitles.length
+              ? `\n이전 추천과 겹치지 않게 완전히 다른 식사 메뉴와 활동 조합으로 새롭게 구성할 것 (시도 #${ui.dayPlanVersion}). 피할 제목: ${ui.dayPlanPrevTitles.join(', ')}`
+              : '';
+
+            const prompt = `한국어 ADHD 라이프 데일리 플래너 역할. 사용자가 하루를 AI에게 통째로 맡기는 재미를 느끼도록 아침 기상부터 식사(아침/브런치·점심·저녁 구체적 메뉴 아이디어)와 사이사이 활동(운동·휴식·독서·산책·도서관·영화 등)까지 풀코스 7~9개를 JSON 배열로만 반환.
+날짜: ${formatDateHeader(dateStr).label} (${modeLabel})
+하루 시간대: ${minToHHMM(startMin)} ~ ${minToHHMM(endMin)}
+이미 잡힌 일정(절대 겹치기 금지): ${busyDesc}
+사용자 정보: "${getEffectiveProfile() || '정보 없음'}"
+포함 가능한 나중 할 일(원하면 1~2개 골라 laterId 그대로 기입): ${laterDesc}
+규칙: ${modeRule}${avoidDesc}
+형식: [{"title":"22자 이내 흥미롭고 구체적인 행동/식사","startTime":"HH:MM","durationMin":30,"laterId":null}]`;
+
+            const res = await callGeminiJson(prompt, isRegenerate ? 1.05 : 0.9);
+            if (res.ok && Array.isArray(res.data) && res.data.length) {
+              const usedBusy = busyIntervals.map((b) => [...b]);
+              const usedLater = new Set();
+              const parsed = [];
+              for (const rawItem of res.data.slice(0, 10)) {
+                const title = String(rawItem?.title || '').trim();
+                if (!title) continue;
+                const dur = normDur(rawItem?.durationMin, 30);
+                const rawStart = hhmmToMin(rawItem?.startTime) ?? normStartMin(rawItem?.startMin) ?? startMin;
+                const slot = findNonOverlappingSlot(rawStart, dur, usedBusy, startMin, endMin);
+                if (slot === null) continue;
+                usedBusy.push([slot, slot + dur]);
+                const lid = (rawItem?.laterId && laterMap.has(rawItem.laterId) && !usedLater.has(rawItem.laterId))
+                  ? rawItem.laterId
+                  : null;
+                if (lid) usedLater.add(lid);
+                parsed.push({
+                  id: uid(),
+                  checked: true,
+                  title: lid ? laterMap.get(lid).title : title,
+                  startMin: slot,
+                  durationMin: dur,
+                  laterId: lid
+                });
+              }
+              if (parsed.length) plan = parsed.sort((a, b) => a.startMin - b.startMin);
+            } else {
+              apiErr = res.error;
+            }
+          }
+
+          if (!plan) {
+            plan = buildLocalDayPlan(mode, dateStr, includeLater, ui.dayPlanPrevTitles, immediatePrev);
+          }
+        } finally {
+          ui.dayPlanLoading = false;
+        }
+
+        ui.dayPlan = plan;
+        renderComposer();
+        if (apiErr) showToast(`AI 실패(${apiErr}) · 기본 풀코스로 짰습니다.`);
+        else if (isRegenerate) showToast('새로운 메뉴·활동 조합으로 다시 짰습니다.');
+      }
+
+      function commitFullDayPlan() {
+        if (!Array.isArray(ui.dayPlan)) return;
+        const picked = ui.dayPlan.filter((x) => x.checked);
+        if (!picked.length) return;
+
+        const targetDate = ui.selectedDate;
+        pushUndo();
+        picked.forEach((it) => {
+          const existingLater = it.laterId ? getTask(it.laterId) : null;
+          if (existingLater && existingLater.date === null && !existingLater.done) {
+            existingLater.date = targetDate;
+            existingLater.startMin = it.startMin;
+            existingLater.durationMin = normDur(it.durationMin, existingLater.durationMin);
+            existingLater.order = getNextUntimedOrder(targetDate);
+          } else {
+            state.tasks.push({
+              id: uid(),
+              title: it.title,
+              durationMin: normDur(it.durationMin, 20),
+              date: targetDate,
+              startMin: it.startMin,
+              order: getNextUntimedOrder(targetDate),
+              done: false,
+              thinking: detectThinking(it.title),
+              decisionId: null
+            });
+          }
+        });
+
+        ui.dayPlan = null;
+        ui.recOpen = false;
+        saveState();
+        renderAll();
+        showToast(`${formatShortDate(targetDate)} 일정 ${picked.length}개를 넣었습니다.`, true);
       }
 
       /* ================= 통합 시트 (Modal 1: task | settings) ================= */
@@ -1322,7 +1803,7 @@
           bodyEl.innerHTML = `
             <div>
               <label class="block text-xs font-semibold text-neutral-600 mb-1">할 일 이름</label>
-              <input id="ed-title" type="text" value="${esc(t.title)}" class="w-full px-2.5 py-1.5 rounded-md border border-neutral-300 text-sm font-semibold outline-none focus:border-neutral-900" />
+              <input id="ed-title" type="text" value="${esc(t.title)}" placeholder="할 일 이름" class="w-full px-2.5 py-1.5 rounded-md border border-neutral-300 text-sm font-medium outline-none focus:border-neutral-900" />
             </div>
             <div class="grid grid-cols-2 gap-2">
               <div>
@@ -1369,6 +1850,7 @@
           updateEditTaskPreview();
           if (focusTime) setTimeout(() => document.getElementById('ed-time')?.focus(), 60);
         } else if (mode === 'settings') {
+          ui.settingsDraftPresetId = state.profilePresetId || 'worker';
           const hasKey = Boolean(getApiKey());
           const doneTasks = state.tasks
             .filter((t) => t.done)
@@ -1385,9 +1867,13 @@
               <label class="block text-xs font-semibold text-neutral-600 mb-1">Gemini API 키 (선택 · 기기에만 저장)</label>
               <input id="ed-api-key" type="password" value="${esc(getApiKey())}" placeholder="AIza... 키 붙여넣기 후 저장" class="w-full px-2.5 py-1.5 rounded-md border border-neutral-300 text-xs outline-none focus:border-neutral-900" />
             </div>
-            <div>
-              <label class="block text-xs font-semibold text-neutral-600 mb-1">내 상황·성격·취미 (AI 추천용 · 민감정보 제외)</label>
-              <textarea id="ed-settings-profile" rows="2" maxlength="300" placeholder="예: 30대 직장인, 평일 저녁 여유, 미루는 편, 취미는 산책·독서" class="w-full px-2.5 py-1.5 rounded-md border border-neutral-300 text-xs outline-none focus:border-neutral-900 resize-none leading-snug">${esc(state.profile || '')}</textarea>
+            <div class="space-y-1.5">
+              <label class="block text-xs font-semibold text-neutral-600">내 상황 1줄 (언제든 수정 · 민감정보 제외)</label>
+              <textarea id="ed-settings-profile" rows="2" maxlength="300" placeholder="가상 예시: ${esc(getPresetById(ui.settingsDraftPresetId).text)}" class="w-full px-2.5 py-1.5 rounded-md border border-neutral-300 text-xs text-neutral-900 placeholder:text-neutral-400 outline-none focus:border-neutral-900 resize-none leading-snug">${esc(state.profile || '')}</textarea>
+              <div id="ed-settings-preset-preview" class="flex items-center justify-between gap-2 text-[10px] text-neutral-400 leading-snug"></div>
+              <div class="flex items-center gap-1 flex-wrap">
+                ${PROFILE_PRESETS.map((p) => `<button type="button" data-action="ed-settings-preset" data-id="${p.id}" class="px-2 py-0.5 rounded border text-[10px] select-none transition">${p.label}</button>`).join('')}
+              </div>
             </div>
             <div class="pt-2 border-t border-neutral-200 space-y-1.5">
               <div class="flex items-center justify-between gap-2">
@@ -1417,14 +1903,17 @@
               <button type="button" data-action="reset-demo" class="w-full py-1.5 rounded-md border border-neutral-200 bg-neutral-50 hover:bg-neutral-100 text-xs font-semibold text-neutral-700">예시 데이터로 초기화</button>
             </div>`;
           footEl.innerHTML = `<span></span><div class="flex gap-1.5"><button type="button" data-action="close-editor" class="px-3 py-1.5 rounded-md border border-neutral-200 bg-white text-xs font-semibold">닫기</button><button type="button" data-action="ed-save-settings" class="px-4 py-1.5 rounded-md bg-neutral-900 text-white text-xs font-semibold">저장</button></div>`;
+          syncSettingsProfilePreview();
         }
         modal.classList.remove('hidden');
       }
 
-      function refreshSettingsPreserveKey() {
+      function refreshSettingsPreserveDrafts() {
         const draftKey = document.getElementById('ed-api-key')?.value;
         const draftProfile = document.getElementById('ed-settings-profile')?.value;
+        const draftPreset = ui.settingsDraftPresetId;
         openEditor('settings');
+        ui.settingsDraftPresetId = draftPreset;
         if (draftKey !== undefined) {
           const inp = document.getElementById('ed-api-key');
           if (inp) inp.value = draftKey;
@@ -1433,6 +1922,7 @@
           const prof = document.getElementById('ed-settings-profile');
           if (prof) prof.value = draftProfile;
         }
+        syncSettingsProfilePreview();
       }
 
       function exportBackup() {
@@ -1474,6 +1964,23 @@
           }, 0);
           return { ...opt, total };
         }).sort((a, b) => b.total - a.total);
+      }
+
+      function updateVsWinnerLabels() {
+        const dec = getActiveDecision();
+        if (!dec) return;
+        const ranking = computeRanking(dec);
+        const winner = ranking[0] || null;
+        const label = document.getElementById('vs-winner-label');
+        if (label) {
+          label.textContent = winner ? `1순위: ${winner.name.trim() || '선택지'}` : '';
+        }
+        const commitBtn = document.getElementById('btn-vs-commit');
+        if (commitBtn) {
+          commitBtn.textContent = winner
+            ? `'${winner.name.trim() || '선택지'}'(1순위)로 확정하고 배치하기`
+            : '선택지를 먼저 추가해 주세요';
+        }
       }
 
       function closeVsModal() {
@@ -1572,21 +2079,21 @@
 
           <div class="space-y-2">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-semibold text-neutral-900">선택지 비교 (1~5점)</span>
-              ${winner ? `<span class="text-[11px] font-bold text-neutral-900 truncate">1순위: ${esc(winner.name)}</span>` : ''}
+              <span class="text-xs font-semibold text-neutral-900">선택지 비교 (이름 수정 · 1~5점)</span>
+              ${winner ? `<span id="vs-winner-label" class="text-[11px] font-bold text-neutral-900 truncate">1순위: ${esc(winner.name.trim() || '선택지')}</span>` : `<span id="vs-winner-label"></span>`}
             </div>
             ${dec.options.map((opt) => {
               const isWin = winner && winner.id === opt.id;
               return `
                 <div class="rounded-lg border ${isWin ? 'border-amber-400 bg-amber-50/40' : 'border-neutral-200 bg-white'} p-2.5 space-y-2">
-                  <div class="flex items-center justify-between gap-1.5">
-                    <div class="flex items-center gap-1.5 min-w-0 flex-1">
-                      <span class="text-xs font-bold text-neutral-900 truncate">${esc(opt.name)}</span>
-                      <span class="px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums shrink-0 ${isWin ? 'bg-amber-300 text-neutral-950' : 'bg-neutral-100 text-neutral-600'}">${scoreMap[opt.id] ?? 0}점${isWin ? ' · 1순위' : ''}</span>
+                  <div class="space-y-1.5">
+                    <div class="flex items-center gap-1.5">
+                      <input type="text" data-vs-opt-name="${esc(opt.id)}" maxlength="60" value="${esc(opt.name)}" placeholder="선택지 이름 입력" aria-label="선택지 이름" class="flex-1 min-w-0 px-2 py-1 rounded border border-neutral-300 bg-white focus:border-neutral-900 text-xs font-bold text-neutral-900 outline-none transition" />
+                      <button type="button" data-action="vs-del-opt" data-opt="${esc(opt.id)}" aria-label="선택지 삭제" class="w-6 h-6 rounded text-neutral-400 hover:bg-neutral-100 hover:text-neutral-900 text-sm leading-none shrink-0">&times;</button>
                     </div>
-                    <div class="flex items-center gap-1 shrink-0">
-                      <button type="button" data-action="vs-direct-win" data-opt="${esc(opt.id)}" class="px-1.5 py-0.5 rounded bg-amber-200 hover:bg-amber-300 text-neutral-950 text-[10px] font-bold whitespace-nowrap select-none">바로 확정</button>
-                      <button type="button" data-action="vs-del-opt" data-opt="${esc(opt.id)}" aria-label="선택지 삭제" class="w-5 h-5 rounded text-neutral-400 hover:text-neutral-900 text-sm leading-none">&times;</button>
+                    <div class="flex items-center justify-between gap-1.5">
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums shrink-0 ${isWin ? 'bg-amber-300 text-neutral-950' : 'bg-neutral-100 text-neutral-600'}">${scoreMap[opt.id] ?? 0}점${isWin ? ' · 1순위' : ''}</span>
+                      <button type="button" data-action="vs-direct-win" data-opt="${esc(opt.id)}" class="px-2 py-0.5 rounded bg-amber-200 hover:bg-amber-300 text-neutral-950 text-[10px] font-bold whitespace-nowrap select-none">바로 확정</button>
                     </div>
                   </div>
                   <div class="space-y-1.5">
@@ -1625,8 +2132,8 @@
               <button type="button" data-action="vs-place" data-val="bottom" class="h-6 px-2 rounded border text-[11px] font-semibold whitespace-nowrap select-none ${ui.vsPlace === 'bottom' ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-600 border-neutral-200'}">미정 아래</button>
             </div>
           </div>
-          <button type="button" data-action="vs-commit" class="w-full py-2 rounded-md bg-neutral-900 hover:bg-neutral-700 text-white text-xs font-semibold transition">
-            ${winner ? `'${esc(winner.name)}'(1순위)로 확정하고 배치하기` : '선택지를 먼저 추가해 주세요'}
+          <button id="btn-vs-commit" type="button" data-action="vs-commit" class="w-full py-2 rounded-md bg-neutral-900 hover:bg-neutral-700 text-white text-xs font-semibold transition">
+            ${winner ? `'${esc(winner.name.trim() || '선택지')}'(1순위)로 확정하고 배치하기` : '선택지를 먼저 추가해 주세요'}
           </button>`;
       }
 
@@ -1634,7 +2141,8 @@
         const dec = getActiveDecision();
         if (!dec) return;
         const ranking = computeRanking(dec);
-        const winnerName = forcedWinnerName || ranking[0]?.name;
+        const rawWinner = forcedWinnerName !== null ? forcedWinnerName : ranking[0]?.name;
+        const winnerName = String(rawWinner || '').trim() || (dec.options.length ? '선택지' : '');
         if (!winnerName) {
           showToast('선택지를 먼저 추가해 주세요.');
           return;
@@ -1697,9 +2205,9 @@
 
       /* ================= 이벤트 바인딩 ================= */
       function bindEvents() {
-        document.getElementById('btn-prev-day').addEventListener('click', () => { ui.selectedDate = shiftDate(ui.selectedDate, -1); renderAll(); });
-        document.getElementById('btn-next-day').addEventListener('click', () => { ui.selectedDate = shiftDate(ui.selectedDate, 1); renderAll(); });
-        document.getElementById('btn-go-today').addEventListener('click', () => { ui.selectedDate = getTodayStr(); renderAll(); });
+        document.getElementById('btn-prev-day').addEventListener('click', () => changeSelectedDate(shiftDate(ui.selectedDate, -1)));
+        document.getElementById('btn-next-day').addEventListener('click', () => changeSelectedDate(shiftDate(ui.selectedDate, 1)));
+        document.getElementById('btn-go-today').addEventListener('click', () => changeSelectedDate(getTodayStr()));
         document.getElementById('btn-open-settings').addEventListener('click', () => openEditor('settings'));
         document.getElementById('btn-toggle-past').addEventListener('click', () => { ui.showPast = !ui.showPast; renderDayList(); });
         document.getElementById('btn-toggle-later').addEventListener('click', () => { ui.showLater = !ui.showLater; renderLater(); });
@@ -1720,7 +2228,7 @@
 
         document.getElementById('btn-add').addEventListener('click', () => {
           if (dumpInput.value.trim()) addSingleFromInput();
-          else triggerInlineRecommend();
+          else triggerInlineRecommend(ui.recOpen ? ui.recTab : 'single');
         });
         document.getElementById('btn-split').addEventListener('click', splitFromInput);
         document.getElementById('btn-toggle-target').addEventListener('click', () => { ui.targetLater = !ui.targetLater; renderComposer(); });
@@ -1782,6 +2290,9 @@
               case 'open-vs':
                 openVsModal(el.dataset.id);
                 break;
+              case 'open-day-planner':
+                triggerInlineRecommend('day');
+                break;
               case 'toggle-done': {
                 const t = getTask(el.dataset.id);
                 if (!t) break;
@@ -1790,7 +2301,7 @@
                 if (t.done && !t.date) t.date = getTodayStr();
                 saveState();
                 renderAll();
-                if (ui.editorMode === 'settings') refreshSettingsPreserveKey();
+                if (ui.editorMode === 'settings') refreshSettingsPreserveDrafts();
                 showToast(t.done ? `'${t.title}' 완료! (설정에 기록됨)` : '미완료로 복구됨', true);
                 break;
               }
@@ -1835,7 +2346,7 @@
               }
               case 'delete-task':
                 deleteTaskById(el.dataset.id);
-                if (ui.editorMode === 'settings') refreshSettingsPreserveKey();
+                if (ui.editorMode === 'settings') refreshSettingsPreserveDrafts();
                 break;
               case 'clear-all-done':
                 confirmTwoTap(el, 'clear-all-done', () => {
@@ -1846,38 +2357,94 @@
                   state.decisions.forEach((d) => { if (ids.has(d.linkedTaskId)) d.linkedTaskId = null; });
                   saveState();
                   renderAll();
-                  if (ui.editorMode === 'settings') refreshSettingsPreserveKey();
+                  if (ui.editorMode === 'settings') refreshSettingsPreserveDrafts();
                   showToast(`끝낸 것 ${removed.length}개를 비웠습니다.`, true);
                 });
                 break;
 
-              /* 얇은 인라인 AI 추천 카드 */
+              /* 인라인 AI 추천 / 하루 짜기 카드 */
               case 'rec-close':
                 ui.recOpen = false;
                 ui.recEditingProfile = false;
+                ui.dayPlan = null;
                 renderComposer();
                 break;
-              case 'rec-preset-profile': {
+              case 'rec-tab': {
+                const nextTab = el.dataset.tab === 'day' ? 'day' : 'single';
+                ui.recTab = nextTab;
+                if (nextTab === 'single' && !ui.recItem && !ui.recLoading) {
+                  requestNextRecommendation();
+                } else {
+                  renderComposer();
+                }
+                break;
+              }
+              case 'day-mode':
+                ui.dayMode = el.dataset.mode || 'weekday';
+                ui.dayModeManual = true;
+                ui.dayPlan = null;
+                ui.dayPlanPrevTitles = [];
+                renderComposer();
+                break;
+              case 'day-generate':
+                generateFullDayPlan(false);
+                break;
+              case 'day-regenerate':
+                generateFullDayPlan(true);
+                break;
+              case 'day-commit':
+                commitFullDayPlan();
+                break;
+              case 'rec-preset-profile':
+                ui.recDraftPresetId = el.dataset.id || 'worker';
+                syncRecProfilePreview();
+                break;
+              case 'rec-apply-preset': {
                 const inp = document.getElementById('rec-profile-input');
-                if (inp) inp.value = el.dataset.val || '';
+                if (inp) {
+                  inp.value = getPresetById(ui.recDraftPresetId).text;
+                  inp.focus();
+                }
+                syncRecProfilePreview();
+                break;
+              }
+              case 'rec-clear-own': {
+                const inp = document.getElementById('rec-profile-input');
+                if (inp) {
+                  inp.value = '';
+                  inp.focus();
+                }
+                syncRecProfilePreview();
                 break;
               }
               case 'rec-save-profile': {
                 const val = (document.getElementById('rec-profile-input')?.value || '').trim().slice(0, 300);
                 state.profile = val;
+                state.profilePresetId = ui.recDraftPresetId || 'worker';
                 saveState();
                 ui.recEditingProfile = false;
-                ui.recItem = null;
-                requestNextRecommendation();
+                if (ui.recTab === 'single') {
+                  ui.recItem = null;
+                  requestNextRecommendation();
+                } else {
+                  ui.dayPlan = null;
+                  renderComposer();
+                }
+                showToast(val ? '내 상황을 저장했습니다.' : `${getPresetById(state.profilePresetId).label} 가상 예시로 적용했습니다.`);
                 break;
               }
               case 'rec-skip-profile':
                 ui.recSkippedProfile = true;
                 ui.recEditingProfile = false;
-                ui.recItem = null;
-                requestNextRecommendation();
+                if (ui.recTab === 'single') {
+                  if (!ui.recItem) requestNextRecommendation();
+                  else renderComposer();
+                } else {
+                  renderComposer();
+                }
                 break;
               case 'rec-edit-profile':
+                ui.recDraftPresetId = state.profilePresetId || 'worker';
                 ui.recEditingProfile = true;
                 renderComposer();
                 setTimeout(() => document.getElementById('rec-profile-input')?.focus(), 40);
@@ -1933,11 +2500,34 @@
                 deleteTaskById(tid);
                 break;
               }
+              case 'ed-settings-preset':
+                ui.settingsDraftPresetId = el.dataset.id || 'worker';
+                syncSettingsProfilePreview();
+                break;
+              case 'ed-settings-apply-preset': {
+                const inp = document.getElementById('ed-settings-profile');
+                if (inp) {
+                  inp.value = getPresetById(ui.settingsDraftPresetId).text;
+                  inp.focus();
+                }
+                syncSettingsProfilePreview();
+                break;
+              }
+              case 'ed-settings-clear-own': {
+                const inp = document.getElementById('ed-settings-profile');
+                if (inp) {
+                  inp.value = '';
+                  inp.focus();
+                }
+                syncSettingsProfilePreview();
+                break;
+              }
               case 'ed-save-settings': {
                 const persisted = setApiKey(document.getElementById('ed-api-key').value);
                 const profEl = document.getElementById('ed-settings-profile');
                 if (profEl) {
                   state.profile = profEl.value.trim().slice(0, 300);
+                  state.profilePresetId = ui.settingsDraftPresetId || 'worker';
                   saveState();
                 }
                 closeEditor();
@@ -1964,6 +2554,13 @@
                   ui.selectedDate = getTodayStr();
                   ui.recOpen = false;
                   ui.recItem = null;
+                  ui.recSkippedProfile = false;
+                  ui.recDraftPresetId = 'worker';
+                  ui.settingsDraftPresetId = 'worker';
+                  ui.dayPlan = null;
+                  ui.dayPlanPrevTitles = [];
+                  ui.dayModeManual = false;
+                  ui.dayMode = getDefaultDayMode(ui.selectedDate);
                   document.getElementById('toast').classList.add('hidden');
                   closeEditor();
                   saveState();
@@ -2064,7 +2661,7 @@
               case 'vs-direct-win': {
                 const dec = getActiveDecision();
                 const opt = dec?.options.find((o) => o.id === el.dataset.opt);
-                if (opt) commitVsDecision(opt.name);
+                if (opt) commitVsDecision(opt.name.trim() || '선택지');
                 break;
               }
               case 'vs-dur':
@@ -2088,6 +2685,24 @@
         });
 
         document.addEventListener('input', (e) => {
+          if (e.target.dataset?.vsOptName) {
+            const dec = getActiveDecision();
+            const opt = dec?.options.find((o) => o.id === e.target.dataset.vsOptName);
+            if (opt) {
+              opt.name = e.target.value;
+              saveState();
+              updateVsWinnerLabels();
+            }
+            return;
+          }
+          if (e.target.id === 'rec-profile-input') {
+            syncRecProfilePreview();
+            return;
+          }
+          if (e.target.id === 'ed-settings-profile') {
+            syncSettingsProfilePreview();
+            return;
+          }
           if (e.target.id === 'ed-dur' || e.target.id === 'ed-time') updateEditTaskPreview();
           if (e.target.id === 'vs-title') {
             const dec = getActiveDecision();
@@ -2101,6 +2716,29 @@
         });
 
         document.addEventListener('change', (e) => {
+          if (e.target.dataset?.vsOptName) {
+            const dec = getActiveDecision();
+            const opt = dec?.options.find((o) => o.id === e.target.dataset.vsOptName);
+            if (opt) {
+              opt.name = e.target.value.trim() || '선택지';
+              e.target.value = opt.name;
+              saveState();
+              updateVsWinnerLabels();
+            }
+            return;
+          }
+          if (e.target.id === 'chk-day-later') {
+            ui.dayIncludeLater = e.target.checked;
+            return;
+          }
+          if (e.target.dataset?.dayPick && Array.isArray(ui.dayPlan)) {
+            const it = ui.dayPlan.find((x) => x.id === e.target.dataset.dayPick);
+            if (it) {
+              it.checked = e.target.checked;
+              renderRecCard();
+            }
+            return;
+          }
           if (e.target.dataset?.vsWeight) {
             const dec = getActiveDecision();
             const c = dec?.criteria.find((x) => x.id === e.target.dataset.vsWeight);
@@ -2116,9 +2754,10 @@
           if (e.key === 'Escape') {
             if (!document.getElementById('editor-modal').classList.contains('hidden')) closeEditor();
             else if (!document.getElementById('vs-modal').classList.contains('hidden')) closeVsModal();
-            else if (ui.recOpen) { ui.recOpen = false; ui.recEditingProfile = false; renderComposer(); }
+            else if (ui.recOpen) { ui.recOpen = false; ui.recEditingProfile = false; ui.dayPlan = null; renderComposer(); }
           }
           if (e.key === 'Enter' && !e.isComposing) {
+            if (e.target.dataset?.vsOptName) { e.preventDefault(); e.target.blur(); }
             if (e.target.id === 'ed-api-key') { e.preventDefault(); document.querySelector('[data-action="ed-save-settings"]')?.click(); }
             if (e.target.id === 'vs-new-opt') { e.preventDefault(); document.querySelector('[data-action="vs-add-opt"]')?.click(); }
             if (e.target.id === 'vs-new-crit') { e.preventDefault(); document.querySelector('[data-action="vs-add-crit"]')?.click(); }
@@ -2130,7 +2769,10 @@
       function refreshClock() {
         const nowToday = getTodayStr();
         if (nowToday !== lastToday) {
-          if (ui.selectedDate === lastToday) ui.selectedDate = nowToday;
+          if (ui.selectedDate === lastToday) {
+            ui.selectedDate = nowToday;
+            if (!ui.dayModeManual) ui.dayMode = getDefaultDayMode(nowToday);
+          }
           lastToday = nowToday;
         }
         if (ui.editorMode === null && document.getElementById('vs-modal').classList.contains('hidden')) {
