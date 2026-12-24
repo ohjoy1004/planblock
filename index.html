@@ -563,18 +563,296 @@
         return [{ name: '시간·에너지 부담', weight: 5 }, { name: '비용 효율', weight: 4 }, { name: '만족도', weight: 4 }];
       }
 
+      /* ================= 개인화 학습 엔진 (A안: 초심플 백그라운드 집계 · 2~10KB) ================= */
+      const HABIT_MAX_KEYWORDS = 60;
+      const HABIT_MAX_RECENT = 15;
+      const HABIT_TIME_LABELS = { morning: '아침·오전', afternoon: '낮·오후', evening: '저녁', night: '밤' };
+      const HABIT_DUR_LABELS = { '10': '10~15분', '20': '20분', '30': '30~45분', '60': '60분 이상' };
+      const HABIT_MODE_LABELS = { weekday: '평일', holiday: '휴일', travel: '여행', rest: '방전·쉬기' };
+
+      // 민감 정보(병원·금융·주소·인명·긴 숫자)가 포함된 문장은 키워드 추출에서 제외
+      const HABIT_SENSITIVE_RE = /(병원|치과|약국|의원|클리닉|피부과|내과|소아과|정형외과|상담|부동산|은행|카드|계좌|보험|세금|주민|비밀번호|이모님|면접|지원자|전입|주소|아파트|빌라|오피스텔|\d{3,}|@|님(?:\s|$)|씨(?:\s|$))/;
+
+      // 안전한 일상 활동·식사·취미 키워드 화이트리스트 (정규화 별칭 포함)
+      const HABIT_TOKEN_ALIASES = [
+        ['삼겹살', '고기'], ['홈시네마', '영화'], ['영화관', '영화'], ['그릭요거트', '요거트'],
+        ['김치볶음밥', '볶음밥'], ['아이스커피', '커피'], ['걷기', '산책'], ['조깅', '러닝'],
+        ['폰 내려놓', '휴식'], ['폰 멀리', '휴식'], ['물 한 잔', '수분'], ['따뜻한 물', '수분'],
+        ['먹을 것', '식단'], ['장보러', '장보기']
+      ];
+      const HABIT_SAFE_WORDS = [
+        '산책', '러닝', '운동', '헬스', '수영', '요가', '스트레칭', '홈트', '자전거', '폼롤러', '등산',
+        '독서', '도서관', '서점', '공부', '영어', '강의', '과제', '글쓰기', '필사', '메모',
+        '정리', '청소', '빨래', '설거지', '쓰레기', '분리수거', '환기', '침구', '식탁', '책상',
+        '브런치', '팬케이크', '토스트', '베이글', '도시락', '백반', '국밥', '샐러드', '샌드위치',
+        '국수', '덮밥', '볶음밥', '김밥', '요거트', '고기', '샤브샤브', '전골', '파스타', '피자',
+        '해산물', '요리', '집밥', '밀키트', '외식', '배달', '맛집', '조식', '야식', '식단',
+        '카페', '커피', '디저트', '라떼', '과일', '아점', '낮잠', '휴식', '명상', '멍때리기',
+        '샤워', '족욕', '수면', '영양제', '수분', '영화', '드라마', '예능', '다큐', '음악',
+        '전시', '소품샵', '그림', '취미', '피아노', '기타', '뜨개질', '베이킹', '볼링', '테니스',
+        '배드민턴', '필라테스', '크로스핏', '클라이밍', '사진', '블로그', '코딩', '게임', '만화',
+        '웹툰', '반려견', '강아지', '고양이', '식물', '화분', '장보기', '마트', '시장', '쇼핑',
+        '관광', '명소', '전망대', '야경', '액티비티', '체험', '숙소', '여행', '업무', '집중',
+        '회의', '보고서', '정산', '가계부', '지출', '구독', '안부', '가족', '아이', '돌봄'
+      ];
+      const HABIT_SHORT_REGEXES = [
+        { re: /(?:^|[\s:·,])책(?:[\s을를은는도이가·,.]|$)/, key: '독서' },
+        { re: /(?:^|[\s:·,])회(?:[\s포장먹]|$)/, key: '해산물' },
+        { re: /(?:^|[\s:·,])죽(?:[\s편먹·]|$)/, key: '죽' }
+      ];
+
+      function createEmptyHabitStats() {
+        return {
+          keywords: {},
+          durations: {},
+          hours: {},
+          modes: {},
+          recentDone: [],
+          totalSignals: 0
+        };
+      }
+
+      function normalizeHabitStats(raw) {
+        const base = createEmptyHabitStats();
+        if (!raw || typeof raw !== 'object') return base;
+
+        if (raw.keywords && typeof raw.keywords === 'object') {
+          Object.entries(raw.keywords).forEach(([k, v]) => {
+            const key = String(k || '').trim().slice(0, 12);
+            const num = Number(v);
+            if (key && Number.isFinite(num)) {
+              base.keywords[key] = Math.round(Math.max(-10, Math.min(20, num)) * 10) / 10;
+            }
+          });
+        }
+        ['10', '20', '30', '60'].forEach((b) => {
+          const num = Number(raw.durations?.[b]);
+          if (Number.isFinite(num) && num > 0) base.durations[b] = Math.round(num * 10) / 10;
+        });
+        ['morning', 'afternoon', 'evening', 'night'].forEach((b) => {
+          const num = Number(raw.hours?.[b]);
+          if (Number.isFinite(num) && num > 0) base.hours[b] = Math.round(num * 10) / 10;
+        });
+        ['weekday', 'holiday', 'travel', 'rest'].forEach((m) => {
+          const num = Number(raw.modes?.[m]);
+          if (Number.isFinite(num) && num > 0) base.modes[m] = Math.round(num);
+        });
+        if (Array.isArray(raw.recentDone)) {
+          base.recentDone = raw.recentDone
+            .filter((x) => x && typeof x === 'object' && x.k)
+            .map((x) => ({
+              k: String(x.k).slice(0, 12),
+              m: ['10', '20', '30', '60'].includes(String(x.m)) ? String(x.m) : '10',
+              b: ['morning', 'afternoon', 'evening', 'night'].includes(x.b) ? x.b : null,
+              d: isValidDateStr(x.d) ? x.d : getTodayStr()
+            }))
+            .slice(-HABIT_MAX_RECENT);
+        }
+        const total = Number(raw.totalSignals);
+        base.totalSignals = Number.isFinite(total) && total > 0 ? Math.round(total) : 0;
+        return pruneHabitStats(base);
+      }
+
+      function getTimeBucket(startMin) {
+        const sm = normStartMin(startMin);
+        if (sm === null) return null;
+        if (sm >= 300 && sm < 660) return 'morning';
+        if (sm >= 660 && sm < 1020) return 'afternoon';
+        if (sm >= 1020 && sm < 1260) return 'evening';
+        return 'night';
+      }
+
+      function getDurBucket(durationMin) {
+        const d = normDur(durationMin, 10);
+        if (d <= 15) return '10';
+        if (d <= 25) return '20';
+        if (d <= 45) return '30';
+        return '60';
+      }
+
+      function extractHabitKeywords(title) {
+        const text = String(title || '').trim();
+        if (!text || HABIT_SENSITIVE_RE.test(text)) return [];
+        const found = new Set();
+        HABIT_TOKEN_ALIASES.forEach(([phrase, canon]) => {
+          if (text.includes(phrase)) found.add(canon);
+        });
+        HABIT_SAFE_WORDS.forEach((word) => {
+          if (text.includes(word)) found.add(word);
+        });
+        HABIT_SHORT_REGEXES.forEach(({ re, key }) => {
+          if (re.test(text)) found.add(key);
+        });
+        return [...found].slice(0, 6);
+      }
+
+      function pruneHabitStats(stats) {
+        const entries = Object.entries(stats.keywords || {})
+          .filter(([, v]) => Math.abs(v) >= 0.05)
+          .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+          .slice(0, HABIT_MAX_KEYWORDS);
+        stats.keywords = Object.fromEntries(entries);
+        if (Array.isArray(stats.recentDone) && stats.recentDone.length > HABIT_MAX_RECENT) {
+          stats.recentDone = stats.recentDone.slice(-HABIT_MAX_RECENT);
+        }
+        return stats;
+      }
+
+      function recordHabitSignal(kind, payload = {}) {
+        if (!state) return;
+        if (!state.habitStats) state.habitStats = createEmptyHabitStats();
+        const stats = state.habitStats;
+
+        if (kind === 'day_mode') {
+          const m = payload.mode;
+          if (['weekday', 'holiday', 'travel', 'rest'].includes(m)) {
+            stats.modes[m] = (stats.modes[m] || 0) + 1;
+            stats.totalSignals += 1;
+          }
+          return;
+        }
+
+        const weights = {
+          input_add:  { kw: 1.0, dur: 0.5, hr: 0.5 },
+          complete:   { kw: 2.0, dur: 1.5, hr: 1.5 },
+          uncomplete: { kw: -1.5, dur: -1.0, hr: -1.0 },
+          rec_accept: { kw: 2.0, dur: 1.0, hr: 0 },
+          rec_reject: { kw: -1.5, dur: 0, hr: 0 },
+          day_accept: { kw: 1.5, dur: 1.0, hr: 1.0 },
+          day_reject: { kw: -1.5, dur: 0, hr: 0 }
+        };
+        const w = weights[kind];
+        if (!w) return;
+
+        const kws = extractHabitKeywords(payload.title);
+        kws.forEach((kw) => {
+          const next = (stats.keywords[kw] || 0) + w.kw;
+          stats.keywords[kw] = Math.round(Math.max(-10, Math.min(20, next)) * 10) / 10;
+        });
+
+        const durB = getDurBucket(payload.durationMin);
+        if (w.dur !== 0) {
+          const nextDur = Math.max(0, (stats.durations[durB] || 0) + w.dur);
+          if (nextDur > 0) stats.durations[durB] = Math.round(nextDur * 10) / 10;
+          else delete stats.durations[durB];
+        }
+
+        const hrB = getTimeBucket(payload.startMin);
+        if (hrB && w.hr !== 0) {
+          const nextHr = Math.max(0, (stats.hours[hrB] || 0) + w.hr);
+          if (nextHr > 0) stats.hours[hrB] = Math.round(nextHr * 10) / 10;
+          else delete stats.hours[hrB];
+        }
+
+        if (kind === 'complete' && kws.length) {
+          const today = getTodayStr();
+          const last = stats.recentDone[stats.recentDone.length - 1];
+          if (!last || last.k !== kws[0] || last.d !== today) {
+            stats.recentDone.push({ k: kws[0], m: durB, b: hrB, d: today });
+          }
+        }
+
+        if (kind !== 'uncomplete') stats.totalSignals += 1;
+        pruneHabitStats(stats);
+      }
+
+      function scoreTextByHabits(title, stats) {
+        if (!stats || !stats.keywords) return 0;
+        const kws = extractHabitKeywords(title);
+        if (!kws.length) return 0;
+        let sum = 0;
+        let minScore = Infinity;
+        let matched = 0;
+        for (const kw of kws) {
+          if (Object.prototype.hasOwnProperty.call(stats.keywords, kw)) {
+            const v = Number(stats.keywords[kw]) || 0;
+            sum += v;
+            if (v < minScore) minScore = v;
+            matched++;
+          }
+        }
+        if (!matched) return 0;
+        const avg = sum / matched;
+        return minScore <= -2.5 ? Math.min(avg, minScore) : avg;
+      }
+
+      function getTopBucketKey(mapObj) {
+        const entries = Object.entries(mapObj || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+        return entries.length ? entries[0][0] : null;
+      }
+
+      function getPreferredDurationBucket(stats) {
+        return getTopBucketKey(stats?.durations);
+      }
+
+      function buildHabitSummaryForPrompt(stats, mode = null) {
+        if (!stats || stats.totalSignals < 2) return '';
+        const liked = Object.entries(stats.keywords || {})
+          .filter(([, v]) => v >= 1.5)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 6)
+          .map(([k]) => k);
+        const disliked = Object.entries(stats.keywords || {})
+          .filter(([, v]) => v <= -1.5)
+          .sort((a, b) => a[1] - b[1])
+          .slice(0, 5)
+          .map(([k]) => k);
+        const topDur = getPreferredDurationBucket(stats);
+        const topHr = getTopBucketKey(stats?.hours);
+        const topMode = mode ? null : getTopBucketKey(stats?.modes);
+        const recent = [...new Set((stats.recentDone || []).slice(-6).map((x) => x.k))].slice(0, 5);
+
+        const lines = [];
+        if (liked.length) lines.push(`- 선호 키워드(자주 채택·완료): ${liked.join(', ')}`);
+        if (disliked.length) lines.push(`- 비선호 키워드(자주 제외·패스, 가급적 회피): ${disliked.join(', ')}`);
+        if (topDur || topHr || topMode) {
+          const meta = [
+            topDur ? `선호 길이 ${HABIT_DUR_LABELS[topDur]}` : '',
+            topHr ? `활발 시간대 ${HABIT_TIME_LABELS[topHr]}` : '',
+            topMode ? `자주 쓰는 모드 ${HABIT_MODE_LABELS[topMode]}` : ''
+          ].filter(Boolean).join(' · ');
+          lines.push(`- 생활 리듬: ${meta}`);
+        }
+        if (recent.length) lines.push(`- 최근 완료 흐름: ${recent.join(', ')}`);
+        if (!lines.length) return '';
+        lines.push('- 배분 원칙: 약 70%는 위 선호·리듬 중심으로, 약 30%는 식상하지 않게 새로운 제안 섞기');
+        return lines.join('\n');
+      }
+
       function pickLocalRecommendation(profileText, avoidTitles) {
         const avoid = new Set(avoidTitles.map((x) => String(x || '').trim()));
         const p = String(profileText || '');
-        const candidates = RECOMMEND_POOL
-          .filter((item) => !avoid.has(item.title))
+        const stats = state?.habitStats;
+        const pool = RECOMMEND_POOL.filter((item) => !avoid.has(item.title));
+        const usablePool = pool.length ? pool : RECOMMEND_POOL;
+
+        // 자주 넘긴(비선호) 항목 제외 시도
+        const nonDisliked = usablePool.filter((item) => scoreTextByHabits(item.title, stats) > -2.5);
+        const candidates = nonDisliked.length ? nonDisliked : usablePool;
+
+        // 매너리즘 방지: 30% 새로운 제안 / 70% 개인 패턴·상황 중심
+        if (stats && stats.totalSignals >= 2 && Math.random() < 0.30) {
+          const picked = candidates[Math.floor(Math.random() * candidates.length)];
+          return { title: picked.title, durationMin: picked.durationMin, reason: picked.reason };
+        }
+
+        const prefDur = getPreferredDurationBucket(stats);
+        const ranked = candidates
           .map((item) => {
-            const score = item.keywords.reduce((s, kw) => s + (p.includes(kw) ? 3 : 0), 0) + Math.random();
-            return { item, score };
+            const profScore = item.keywords.reduce((s, kw) => s + (p.includes(kw) ? 3 : 0), 0);
+            const habitScore = Math.max(-4, Math.min(5, scoreTextByHabits(item.title, stats)));
+            const durBonus = (prefDur && getDurBucket(item.durationMin) === prefDur) ? 0.8 : 0;
+            return { item, score: profScore + habitScore + durBonus + Math.random() * 1.2 };
           })
           .sort((a, b) => b.score - a.score);
-        const picked = (candidates[0] || { item: RECOMMEND_POOL[Math.floor(Math.random() * RECOMMEND_POOL.length)] }).item;
-        return { title: picked.title, durationMin: picked.durationMin, reason: picked.reason };
+
+        const picked = ranked[0].item;
+        const hasHabitHit = scoreTextByHabits(picked.title, stats) >= 1.5;
+        return {
+          title: picked.title,
+          durationMin: picked.durationMin,
+          reason: hasHabitHit ? `선호 패턴 · ${picked.reason}` : picked.reason
+        };
       }
 
       /* ================= 하루 짜기 빈 시간 배치 엔진 ================= */
@@ -612,11 +890,30 @@
       }
 
       function pickVariedItem(candidates, avoidSet, immediateSet) {
+        const stats = state?.habitStats;
         const fresh = candidates.filter((c) => !avoidSet.has(c));
-        if (fresh.length) return fresh[Math.floor(Math.random() * fresh.length)];
-        const nonImmediate = candidates.filter((c) => !immediateSet.has(c));
-        const source = nonImmediate.length ? nonImmediate : candidates;
-        return source[Math.floor(Math.random() * source.length)];
+        let source = fresh;
+        if (!source.length) {
+          const nonImmediate = candidates.filter((c) => !immediateSet.has(c));
+          source = nonImmediate.length ? nonImmediate : candidates;
+        }
+
+        // 자주 체크 해제한(비선호) 활동·메뉴 제외 시도
+        const nonDisliked = source.filter((c) => scoreTextByHabits(c, stats) > -2.5);
+        if (nonDisliked.length) source = nonDisliked;
+
+        // 30% 새로운 조합 탐색 / 70% 선호 가중치 선택
+        if (!stats || stats.totalSignals < 2 || source.length <= 1 || Math.random() < 0.30) {
+          return source[Math.floor(Math.random() * source.length)];
+        }
+        const weights = source.map((c) => Math.max(0.25, 1 + Math.max(-0.7, Math.min(4, scoreTextByHabits(c, stats)))));
+        const total = weights.reduce((a, b) => a + b, 0);
+        let r = Math.random() * total;
+        for (let i = 0; i < source.length; i++) {
+          r -= weights[i];
+          if (r <= 0) return source[i];
+        }
+        return source[source.length - 1];
       }
 
       function buildLocalDayPlan(mode, dateStr, includeLater, avoidTitles = [], immediateTitles = []) {
@@ -783,6 +1080,7 @@
           defaultDur: 10,
           profile: '',
           profilePresetId: '',
+          habitStats: createEmptyHabitStats(),
           tasks: [
             { id: uid(), title: '스트레칭 & 물 한 잔', durationMin: 10, date: today, startMin: 8 * 60, order: 0, done: false, thinking: false, decisionId: null },
             { id: uid(), title: '치과 정기검진 전화', durationMin: 10, date: today, startMin: 10 * 60, order: 1, done: false, thinking: false, decisionId: null },
@@ -849,6 +1147,7 @@
           defaultDur: normDur(raw?.defaultDur, 10),
           profile: String(raw?.profile || '').trim().slice(0, 300),
           profilePresetId: PROFILE_PRESETS.some((p) => p.id === raw?.profilePresetId) ? raw.profilePresetId : '',
+          habitStats: normalizeHabitStats(raw?.habitStats),
           tasks,
           decisions
         };
@@ -1316,12 +1615,12 @@
           return;
         }
 
-        // 공통 상단 탭: [1개 추천] [하루 짜기] + 닫기
+        // 공통 상단 탭: [1개 추천] [하루 추천] + 닫기
         const tabBarHtml = `
           <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-neutral-100">
             <div class="inline-flex rounded bg-neutral-100 p-0.5">
               <button type="button" data-action="rec-tab" data-tab="single" class="px-2 py-0.5 rounded text-[11px] font-semibold select-none transition ${ui.recTab === 'single' ? 'bg-neutral-900 text-white' : 'text-neutral-600 hover:text-neutral-900'}">1개 추천</button>
-              <button type="button" data-action="rec-tab" data-tab="day" class="px-2 py-0.5 rounded text-[11px] font-semibold select-none transition ${ui.recTab === 'day' ? 'bg-neutral-900 text-white' : 'text-neutral-600 hover:text-neutral-900'}">하루 짜기</button>
+              <button type="button" data-action="rec-tab" data-tab="day" class="px-2 py-0.5 rounded text-[11px] font-semibold select-none transition ${ui.recTab === 'day' ? 'bg-neutral-900 text-white' : 'text-neutral-600 hover:text-neutral-900'}">하루 추천</button>
             </div>
             <button type="button" data-action="rec-close" aria-label="닫기" class="w-5 h-5 rounded hover:bg-neutral-100 text-neutral-400 hover:text-neutral-900 text-sm leading-none">&times;</button>
           </div>`;
@@ -1467,6 +1766,7 @@
           date: targetDate, startMin, order: getNextUntimedOrder(targetDate),
           done: false, thinking: detectThinking(raw), decisionId: null
         });
+        recordHabitSignal('input_add', { title: dp.title, durationMin: dp.durationMin, startMin });
         input.value = '';
         input.style.height = 'auto';
         timeEl.value = '';
@@ -1562,6 +1862,7 @@
         const existingTitles = state.tasks.filter((t) => !t.done).map((t) => t.title);
         const avoidTitles = [...new Set([...ui.recHistory, ...existingTitles])];
         const profileText = getEffectiveProfile();
+        const habitSummary = buildHabitSummaryForPrompt(state.habitStats, null);
 
         let rec = null;
         let apiErr = null;
@@ -1570,7 +1871,7 @@
           const res = await callGeminiJson(
             `한국어 ADHD 라이프 코치 역할. 사용자 상황에 맞춰 지금 부담 없이 할 만한 현실적인 할 일 딱 1개만 추천해 JSON 객체로만 반환.
 사용자 정보: "${profileText || '정보 없음 (보통의 일상 기준)'}"
-현재 시각: ${nowStr}
+현재 시각: ${nowStr}${habitSummary ? `\n개인 학습 패턴:\n${habitSummary}` : ''}
 중복 제외 목록: ${avoidTitles.slice(-20).join(', ') || '없음'}
 형식: {"title":"18자 이내 구체적 행동","durationMin":10,"reason":"18자 이내 추천 이유"}`
           );
@@ -1609,6 +1910,7 @@
           thinking: detectThinking(title),
           decisionId: null
         });
+        recordHabitSignal('rec_accept', { title, durationMin });
         ui.recItem = null;
         ui.recOpen = false;
         saveState();
@@ -1670,12 +1972,13 @@
             const avoidDesc = ui.dayPlanPrevTitles.length
               ? `\n이전 추천과 겹치지 않게 완전히 다른 식사 메뉴와 활동 조합으로 새롭게 구성할 것 (시도 #${ui.dayPlanVersion}). 피할 제목: ${ui.dayPlanPrevTitles.join(', ')}`
               : '';
+            const habitSummary = buildHabitSummaryForPrompt(state.habitStats, mode);
 
             const prompt = `한국어 ADHD 라이프 데일리 플래너 역할. 사용자가 하루를 AI에게 통째로 맡기는 재미를 느끼도록 아침 기상부터 식사(아침/브런치·점심·저녁 구체적 메뉴 아이디어)와 사이사이 활동(운동·휴식·독서·산책·도서관·영화 등)까지 풀코스 7~9개를 JSON 배열로만 반환.
 날짜: ${formatDateHeader(dateStr).label} (${modeLabel})
 하루 시간대: ${minToHHMM(startMin)} ~ ${minToHHMM(endMin)}
 이미 잡힌 일정(절대 겹치기 금지): ${busyDesc}
-사용자 정보: "${getEffectiveProfile() || '정보 없음'}"
+사용자 정보: "${getEffectiveProfile() || '정보 없음'}"${habitSummary ? `\n개인 학습 패턴:\n${habitSummary}` : ''}
 포함 가능한 나중 할 일(원하면 1~2개 골라 laterId 그대로 기입): ${laterDesc}
 규칙: ${modeRule}${avoidDesc}
 형식: [{"title":"22자 이내 흥미롭고 구체적인 행동/식사","startTime":"HH:MM","durationMin":30,"laterId":null}]`;
@@ -1732,6 +2035,14 @@
 
         const targetDate = ui.selectedDate;
         pushUndo();
+        recordHabitSignal('day_mode', { mode: ui.dayMode });
+        ui.dayPlan.forEach((it) => {
+          if (it.checked) {
+            recordHabitSignal('day_accept', { title: it.title, durationMin: it.durationMin, startMin: it.startMin, isLater: Boolean(it.laterId) });
+          } else if (!it.laterId) {
+            recordHabitSignal('day_reject', { title: it.title, durationMin: it.durationMin, startMin: it.startMin });
+          }
+        });
         picked.forEach((it) => {
           const existingLater = it.laterId ? getTask(it.laterId) : null;
           if (existingLater && existingLater.date === null && !existingLater.done) {
@@ -2299,6 +2610,11 @@
                 pushUndo();
                 t.done = !t.done;
                 if (t.done && !t.date) t.date = getTodayStr();
+                recordHabitSignal(t.done ? 'complete' : 'uncomplete', {
+                  title: t.title,
+                  durationMin: t.durationMin,
+                  startMin: t.startMin
+                });
                 saveState();
                 renderAll();
                 if (ui.editorMode === 'settings') refreshSettingsPreserveDrafts();
@@ -2450,6 +2766,10 @@
                 setTimeout(() => document.getElementById('rec-profile-input')?.focus(), 40);
                 break;
               case 'rec-next':
+                if (ui.recItem) {
+                  recordHabitSignal('rec_reject', { title: ui.recItem.title, durationMin: ui.recItem.durationMin });
+                  saveState();
+                }
                 ui.recItem = null;
                 requestNextRecommendation();
                 break;
