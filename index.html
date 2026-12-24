@@ -73,7 +73,7 @@
       </div>
     </header>
 
-    <!-- 상단 입력 1줄: 비어 있으면 AI 추천 / 글 쓰면 추가 (+ 바로 아래 얇은 추천/하루 짜기 카드) -->
+    <!-- 상단 입력 1줄: 비어 있으면 AI 추천 / 글 쓰면 추가 (+ 바로 아래 얇은 추천/하루 추천 카드) -->
     <section id="composer" class="px-3 py-2.5 border-b border-neutral-200 bg-neutral-50 space-y-2">
       <div class="flex items-start gap-1.5">
         <textarea id="dump-input" rows="1" placeholder="할 일 적기 · 비어 있으면 AI 추천" class="flex-1 min-h-[36px] max-h-24 px-2.5 py-2 rounded-md border border-neutral-300 bg-white focus:border-neutral-900 text-[13px] text-neutral-900 placeholder:text-neutral-400 outline-none resize-none leading-snug"></textarea>
@@ -104,7 +104,7 @@
         </div>
       </div>
 
-      <!-- 얇은 인라인 AI 추천 / 하루 짜기 카드 -->
+      <!-- 얇은 인라인 AI 추천 / 하루 추천 카드 -->
       <div id="rec-card" class="hidden rounded-md border border-neutral-300 bg-white px-2.5 py-2 space-y-2">
         <!-- JS 렌더링 -->
       </div>
@@ -183,6 +183,22 @@
     </div>
   </div>
 
+  <!-- ================= 모달 3: 루틴 7일 신호등 (VS 대칭 미니 시트) ================= -->
+  <div id="routine-modal" class="hidden fixed inset-0 z-40 bg-black/30 flex items-center justify-center p-3">
+    <div class="modal-pop w-full max-w-md max-h-[92vh] bg-white rounded-xl border border-neutral-200 flex flex-col overflow-hidden">
+      <div class="shrink-0 px-4 py-2.5 bg-blue-100 border-b border-blue-200 flex items-center justify-between gap-2">
+        <h2 class="text-sm font-bold text-blue-950">루틴 7일 신호등</h2>
+        <button type="button" data-action="close-routine" aria-label="닫기" class="w-7 h-7 rounded-md hover:bg-blue-200 text-blue-950 text-lg font-medium leading-none flex items-center justify-center select-none">&times;</button>
+      </div>
+      <div id="routine-body" class="flex-1 overflow-y-auto thin-scroll p-3.5 space-y-3.5">
+        <!-- JS 렌더링 -->
+      </div>
+      <div id="routine-footer" class="shrink-0 px-3.5 py-2.5 border-t border-neutral-200 bg-neutral-50 flex items-center justify-between gap-2">
+        <!-- JS 렌더링 -->
+      </div>
+    </div>
+  </div>
+
   <!-- ================= 하단 알림 토스트 ================= -->
   <div id="toast" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-50 max-w-[92vw]">
     <div class="toast-in flex items-center gap-3 px-3.5 py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium border border-neutral-800">
@@ -197,12 +213,15 @@
     (function () {
       'use strict';
 
-      /* ================= 상수 & 빠른 쪼개기 / 추천 / 하루 짜기 사전 ================= */
+      /* ================= 상수 & 빠른 쪼개기 / 추천 / 하루 추천 사전 ================= */
       const STORAGE_KEY = 'planblock_v2_state';
       const LEGACY_KEY = 'planblock_stack_v1_state';
       const API_KEY_STORAGE = 'planblock_gemini_api_key';
       const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
       const DAY_KO = ['일', '월', '화', '수', '목', '금', '토'];
+      const DAY_ORDER_MON_FIRST = [1, 2, 3, 4, 5, 6, 0];
+      const ROUTINE_FREQS = ['daily', 'weekdays', 'weekends', 'custom'];
+      const ROUTINE_MAX_RESTS = 14;
 
       const DAY_MODES = [
         { id: 'weekday', label: '평일', hint: '기상·아침·점심(도시락/외식)·저녁 + 업무·운동·독서·휴식 풀코스' },
@@ -608,6 +627,7 @@
           hours: {},
           modes: {},
           recentDone: [],
+          recentRests: [],
           totalSignals: 0
         };
       }
@@ -648,9 +668,18 @@
             }))
             .slice(-HABIT_MAX_RECENT);
         }
+        if (Array.isArray(raw.recentRests)) {
+          base.recentRests = [...new Set(raw.recentRests.filter((d) => isValidDateStr(d)))].slice(-ROUTINE_MAX_RESTS);
+        }
         const total = Number(raw.totalSignals);
         base.totalSignals = Number.isFinite(total) && total > 0 ? Math.round(total) : 0;
         return pruneHabitStats(base);
+      }
+
+      function getRecentRoutineRestCount(stats, days = 7) {
+        if (!stats || !Array.isArray(stats.recentRests) || !stats.recentRests.length) return 0;
+        const cutoff = shiftDate(getTodayStr(), -(days - 1));
+        return stats.recentRests.filter((d) => d >= cutoff).length;
       }
 
       function getTimeBucket(startMin) {
@@ -709,6 +738,17 @@
             stats.modes[m] = (stats.modes[m] || 0) + 1;
             stats.totalSignals += 1;
           }
+          return;
+        }
+
+        if (kind === 'routine_rest') {
+          const dStr = isValidDateStr(payload.date) ? payload.date : getTodayStr();
+          if (!Array.isArray(stats.recentRests)) stats.recentRests = [];
+          if (!stats.recentRests.includes(dStr)) {
+            stats.recentRests.push(dStr);
+            if (stats.recentRests.length > ROUTINE_MAX_RESTS) stats.recentRests = stats.recentRests.slice(-ROUTINE_MAX_RESTS);
+          }
+          stats.totalSignals += 1;
           return;
         }
 
@@ -801,6 +841,7 @@
         const topHr = getTopBucketKey(stats?.hours);
         const topMode = mode ? null : getTopBucketKey(stats?.modes);
         const recent = [...new Set((stats.recentDone || []).slice(-6).map((x) => x.k))].slice(0, 5);
+        const restCnt7 = getRecentRoutineRestCount(stats, 7);
 
         const lines = [];
         if (liked.length) lines.push(`- 선호 키워드(자주 채택·완료): ${liked.join(', ')}`);
@@ -813,6 +854,7 @@
           ].filter(Boolean).join(' · ');
           lines.push(`- 생활 리듬: ${meta}`);
         }
+        if (restCnt7 >= 2) lines.push(`- 최근 루틴 쉼 빈도: 최근 7일 ${restCnt7}회 (무리 없는 가벼운 강도 우선)`);
         if (recent.length) lines.push(`- 최근 완료 흐름: ${recent.join(', ')}`);
         if (!lines.length) return '';
         lines.push('- 배분 원칙: 약 70%는 위 선호·리듬 중심으로, 약 30%는 식상하지 않게 새로운 제안 섞기');
@@ -837,12 +879,14 @@
         }
 
         const prefDur = getPreferredDurationBucket(stats);
+        const recentRest7 = getRecentRoutineRestCount(stats, 7);
         const ranked = candidates
           .map((item) => {
             const profScore = item.keywords.reduce((s, kw) => s + (p.includes(kw) ? 3 : 0), 0);
             const habitScore = Math.max(-4, Math.min(5, scoreTextByHabits(item.title, stats)));
             const durBonus = (prefDur && getDurBucket(item.durationMin) === prefDur) ? 0.8 : 0;
-            return { item, score: profScore + habitScore + durBonus + Math.random() * 1.2 };
+            const restBonus = (recentRest7 >= 2 && item.durationMin <= 15) ? 0.6 : 0;
+            return { item, score: profScore + habitScore + durBonus + restBonus + Math.random() * 1.2 };
           })
           .sort((a, b) => b.score - a.score);
 
@@ -855,7 +899,7 @@
         };
       }
 
-      /* ================= 하루 짜기 빈 시간 배치 엔진 ================= */
+      /* ================= 하루 추천 빈 시간 배치 엔진 ================= */
       function getDayPlanWindow(dateStr, mode = 'weekday') {
         const startMap = { weekday: 7 * 60 + 15, holiday: 9 * 60, travel: 8 * 60, rest: 9 * 60 };
         const startMin = startMap[mode] ?? (8 * 60);
@@ -918,15 +962,18 @@
 
       function buildLocalDayPlan(mode, dateStr, includeLater, avoidTitles = [], immediateTitles = []) {
         const { startMin, endMin } = getDayPlanWindow(dateStr, mode);
-        const busy = state.tasks
-          .filter((t) => t.date === dateStr && !t.done && normStartMin(t.startMin) !== null)
+        const busy = getBusyTimedTasksOnDate(dateStr)
           .map((t) => [t.startMin, t.startMin + normDur(t.durationMin, 10)]);
-        const existingTitles = new Set(state.tasks.filter((t) => t.date === dateStr).map((t) => t.title.trim()));
+        const existingTitles = new Set(
+          state.tasks
+            .filter((t) => isRoutineTask(t) ? doesRoutineOccurOnDate(t, dateStr) : t.date === dateStr)
+            .map((t) => t.title.trim())
+        );
         const avoidSet = new Set([...avoidTitles, ...existingTitles]);
         const immediateSet = new Set(immediateTitles);
 
         const laterQueue = (includeLater && (mode === 'weekday' || mode === 'holiday'))
-          ? state.tasks.filter((t) => t.date === null && !t.done).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).slice(0, 2)
+          ? state.tasks.filter((t) => !isRoutineTask(t) && t.date === null && !t.done).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).slice(0, 2)
           : [];
 
         const slots = DAY_FULL_POOLS[mode] || DAY_FULL_POOLS.weekday;
@@ -1036,7 +1083,7 @@
         showPast: false,
         showLater: true,
         isSplitting: false,
-        // 인라인 AI 추천 / 하루 짜기 카드 상태
+        // 인라인 AI 추천 / 하루 추천 카드 상태
         recOpen: false,
         recTab: 'single', // 'single' | 'day'
         recItem: null,
@@ -1057,10 +1104,14 @@
         editorMode: null,
         editingId: null,
         editDur: 10,
+        editRoutineFreq: 'daily',
+        editRoutineDays: [1, 3, 5],
         // 모달 2 (VS)
         activeDecisionId: null,
         vsDur: 20,
-        vsPlace: 'top'
+        vsPlace: 'top',
+        // 모달 3 (루틴 7일 신호등)
+        activeRoutineId: null
       };
 
       function getPresetById(id) {
@@ -1074,20 +1125,174 @@
         return '';
       }
 
+      /* ================= 루틴 (VS 대칭 · 60% 초록불 · 오늘만 쉬기) ================= */
+      const isRoutineTask = (t) => Boolean(t && t.routine && typeof t.routine === 'object');
+
+      function normalizeRoutine(raw, fallbackDate = null) {
+        if (!raw || typeof raw !== 'object') return null;
+        const freq = ROUTINE_FREQS.includes(raw.freq) ? raw.freq : 'daily';
+        const days = Array.isArray(raw.days)
+          ? [...new Set(raw.days.map(Number).filter((n) => n >= 0 && n <= 6))]
+          : [];
+        const startDate = isValidDateStr(raw.startDate)
+          ? raw.startDate
+          : (isValidDateStr(fallbackDate) ? fallbackDate : getTodayStr());
+        const doneDates = {};
+        if (raw.doneDates && typeof raw.doneDates === 'object') {
+          Object.entries(raw.doneDates).forEach(([k, v]) => {
+            if (isValidDateStr(k) && v) doneDates[k] = true;
+          });
+        }
+        const restDates = {};
+        if (raw.restDates && typeof raw.restDates === 'object') {
+          Object.entries(raw.restDates).forEach(([k, v]) => {
+            if (isValidDateStr(k) && v && !doneDates[k]) restDates[k] = true;
+          });
+        }
+        return {
+          freq,
+          days: freq === 'custom' ? (days.length ? days : [1, 3, 5]) : [],
+          startDate,
+          doneDates,
+          restDates
+        };
+      }
+
+      function doesRoutineOccurOnDate(t, dateStr) {
+        if (!isRoutineTask(t) || !isValidDateStr(dateStr)) return false;
+        const r = t.routine;
+        if (isValidDateStr(r.startDate) && dateStr < r.startDate) return false;
+        const dow = parseDateStr(dateStr).getDay();
+        if (r.freq === 'daily') return true;
+        if (r.freq === 'weekdays') return dow >= 1 && dow <= 5;
+        if (r.freq === 'weekends') return dow === 0 || dow === 6;
+        if (r.freq === 'custom') return Array.isArray(r.days) && r.days.includes(dow);
+        return true;
+      }
+
+      function isTaskDoneOnDate(t, dateStr) {
+        if (!t) return false;
+        if (isRoutineTask(t)) return Boolean(t.routine.doneDates?.[dateStr]);
+        return Boolean(t.done);
+      }
+
+      function isRoutineRestOnDate(t, dateStr) {
+        return isRoutineTask(t) && Boolean(t.routine.restDates?.[dateStr]);
+      }
+
+      function isTaskActiveOnDate(t, dateStr) {
+        if (!t || !dateStr) return false;
+        if (isRoutineTask(t)) {
+          return doesRoutineOccurOnDate(t, dateStr) && !isTaskDoneOnDate(t, dateStr) && !isRoutineRestOnDate(t, dateStr);
+        }
+        return t.date === dateStr && !t.done;
+      }
+
+      function getBusyTimedTasksOnDate(dateStr) {
+        return state.tasks
+          .filter((t) => isTaskActiveOnDate(t, dateStr) && normStartMin(t.startMin) !== null)
+          .sort((a, b) => a.startMin - b.startMin);
+      }
+
+      function formatRoutineLabel(r) {
+        if (!r) return '';
+        if (r.freq === 'daily') return '매일';
+        if (r.freq === 'weekdays') return '평일';
+        if (r.freq === 'weekends') return '주말';
+        if (r.freq === 'custom') {
+          const sorted = (r.days || []).slice().sort((a, b) => DAY_ORDER_MON_FIRST.indexOf(a) - DAY_ORDER_MON_FIRST.indexOf(b));
+          if (!sorted.length) return '요일';
+          if (sorted.length === 7) return '매일';
+          return sorted.map((d) => DAY_KO[d]).join('');
+        }
+        return '매일';
+      }
+
+      function getRoutineStreak(t, refDate) {
+        if (!isRoutineTask(t)) return 0;
+        const start = t.routine.startDate || refDate;
+        let streak = 0;
+        let cursor = isTaskDoneOnDate(t, refDate) ? refDate : shiftDate(refDate, -1);
+        for (let i = 0; i < 365; i++) {
+          if (cursor < start) break;
+          if (!doesRoutineOccurOnDate(t, cursor) || isRoutineRestOnDate(t, cursor)) {
+            cursor = shiftDate(cursor, -1);
+            continue;
+          }
+          if (isTaskDoneOnDate(t, cursor)) {
+            streak += 1;
+            cursor = shiftDate(cursor, -1);
+          } else {
+            break;
+          }
+        }
+        return streak;
+      }
+
+      function getDayRoutineStats(dateStr) {
+        const occurring = state.tasks.filter((t) => isRoutineTask(t) && doesRoutineOccurOnDate(t, dateStr));
+        if (!occurring.length) return { total: 0, activeCount: 0, doneCount: 0, restCount: 0, pct: 0, colorCls: '', label: '' };
+        const restCount = occurring.filter((t) => isRoutineRestOnDate(t, dateStr)).length;
+        const active = occurring.filter((t) => !isRoutineRestOnDate(t, dateStr));
+        const doneCount = active.filter((t) => isTaskDoneOnDate(t, dateStr)).length;
+        const dayLbl = formatShortDate(dateStr);
+        if (!active.length) {
+          return { total: occurring.length, activeCount: 0, doneCount: 0, restCount, pct: 0, colorCls: 'bg-neutral-300', label: `${dayLbl} 루틴 전부 쉼 (흐름 유지)` };
+        }
+        const pct = Math.round((doneCount / active.length) * 100);
+        const colorCls = pct >= 60 ? 'bg-emerald-500' : (pct >= 20 ? 'bg-amber-400' : 'bg-rose-300');
+        return {
+          total: occurring.length,
+          activeCount: active.length,
+          doneCount,
+          restCount,
+          pct,
+          colorCls,
+          label: `${dayLbl} 루틴 ${doneCount}/${active.length} 달성 (${pct}%${pct >= 60 ? ' · 초록불!' : ' · 60%부터 초록불'})`
+        };
+      }
+
+      function getWeekDatesMonFirst(dateStr) {
+        const dt = parseDateStr(dateStr);
+        const dow = dt.getDay();
+        const monStr = shiftDate(dateStr, dow === 0 ? -6 : 1 - dow);
+        return Array.from({ length: 7 }, (_, i) => shiftDate(monStr, i));
+      }
+
       function createDefaultState() {
         const today = getTodayStr();
+        const d1 = shiftDate(today, -1);
+        const d2 = shiftDate(today, -2);
+        const d3 = shiftDate(today, -3);
         return {
           defaultDur: 10,
           profile: '',
           profilePresetId: '',
           habitStats: createEmptyHabitStats(),
           tasks: [
-            { id: uid(), title: '스트레칭 & 물 한 잔', durationMin: 10, date: today, startMin: 8 * 60, order: 0, done: false, thinking: false, decisionId: null },
-            { id: uid(), title: '치과 정기검진 전화', durationMin: 10, date: today, startMin: 10 * 60, order: 1, done: false, thinking: false, decisionId: null },
-            { id: uid(), title: '안 쓰는 짐 1봉지 비우기', durationMin: 20, date: today, startMin: 14 * 60, order: 2, done: false, thinking: false, decisionId: null },
-            { id: uid(), title: '이사 견적 2곳 비교', durationMin: 30, date: today, startMin: null, order: 3, done: false, thinking: false, decisionId: null },
-            { id: 't_school', title: '아이 학교 결정', durationMin: 20, date: null, startMin: null, order: 0, done: false, thinking: true, decisionId: 'dec_school' },
-            { id: uid(), title: '입주 청소 업체 알아보기', durationMin: 30, date: null, startMin: null, order: 1, done: false, thinking: false, decisionId: null }
+            {
+              id: uid(),
+              title: '스트레칭 & 물 한 잔',
+              durationMin: 10,
+              date: d3,
+              startMin: 8 * 60,
+              order: 0,
+              done: false,
+              thinking: false,
+              decisionId: null,
+              routine: {
+                freq: 'daily',
+                days: [],
+                startDate: d3,
+                doneDates: { [d3]: true, [d1]: true },
+                restDates: { [d2]: true }
+              }
+            },
+            { id: uid(), title: '치과 정기검진 전화', durationMin: 10, date: today, startMin: 10 * 60, order: 1, done: false, thinking: false, decisionId: null, routine: null },
+            { id: uid(), title: '안 쓰는 짐 1봉지 비우기', durationMin: 20, date: today, startMin: 14 * 60, order: 2, done: false, thinking: false, decisionId: null, routine: null },
+            { id: uid(), title: '이사 견적 2곳 비교', durationMin: 30, date: today, startMin: null, order: 3, done: false, thinking: false, decisionId: null, routine: null },
+            { id: 't_school', title: '아이 학교 결정', durationMin: 20, date: null, startMin: null, order: 0, done: false, thinking: true, decisionId: 'dec_school', routine: null },
+            { id: uid(), title: '입주 청소 업체 알아보기', durationMin: 30, date: null, startMin: null, order: 1, done: false, thinking: false, decisionId: null, routine: null }
           ],
           decisions: [
             {
@@ -1111,17 +1316,22 @@
 
       function normalizeState(raw) {
         const tasks = Array.isArray(raw?.tasks)
-          ? raw.tasks.map((t, i) => ({
-              id: t?.id || uid(),
-              title: String(t?.title || '할 일').trim() || '할 일',
-              durationMin: normDur(t?.durationMin, 10),
-              date: isValidDateStr(t?.date) ? t.date : null,
-              startMin: normStartMin(t?.startMin),
-              order: Number.isFinite(Number(t?.order)) ? Number(t.order) : i,
-              done: Boolean(t?.done),
-              thinking: Boolean(t?.thinking),
-              decisionId: t?.decisionId || null
-            }))
+          ? raw.tasks.map((t, i) => {
+              const rawDate = isValidDateStr(t?.date) ? t.date : null;
+              const routine = normalizeRoutine(t?.routine, rawDate);
+              return {
+                id: t?.id || uid(),
+                title: String(t?.title || '할 일').trim() || '할 일',
+                durationMin: normDur(t?.durationMin, 10),
+                date: routine ? (rawDate || routine.startDate) : rawDate,
+                startMin: normStartMin(t?.startMin),
+                order: Number.isFinite(Number(t?.order)) ? Number(t.order) : i,
+                done: routine ? false : Boolean(t?.done),
+                thinking: Boolean(t?.thinking),
+                decisionId: t?.decisionId || null,
+                routine
+              };
+            })
           : [];
         const taskIds = new Set(tasks.map((t) => t.id));
 
@@ -1160,7 +1370,8 @@
               id: b.id, title: b.title, durationMin: b.durationMin,
               date: (b.inStack || b.done) ? today : null,
               startMin: b.startMin, order: b.order, done: b.done,
-              thinking: b.thinking, decisionId: b.decisionId || null
+              thinking: b.thinking, decisionId: b.decisionId || null,
+              routine: null
             }))
           : [];
         const decisions = Array.isArray(old?.decisions)
@@ -1274,12 +1485,16 @@
       }
 
       function getNextUntimedOrder(dateStr) {
-        const list = state.tasks.filter((t) => t.date === dateStr && !t.done && normStartMin(t.startMin) === null);
+        const list = dateStr === null
+          ? state.tasks.filter((t) => !isRoutineTask(t) && t.date === null && !t.done && normStartMin(t.startMin) === null)
+          : state.tasks.filter((t) => isTaskActiveOnDate(t, dateStr) && normStartMin(t.startMin) === null);
         return list.length ? Math.max(...list.map((t) => t.order ?? 0)) + 1 : 0;
       }
 
       function getMinUntimedOrder(dateStr) {
-        const list = state.tasks.filter((t) => t.date === dateStr && !t.done && normStartMin(t.startMin) === null);
+        const list = dateStr === null
+          ? state.tasks.filter((t) => !isRoutineTask(t) && t.date === null && !t.done && normStartMin(t.startMin) === null)
+          : state.tasks.filter((t) => isTaskActiveOnDate(t, dateStr) && normStartMin(t.startMin) === null);
         return list.length ? Math.min(...list.map((t) => t.order ?? 0)) - 1 : 0;
       }
 
@@ -1302,29 +1517,52 @@
       }
 
       function buildTaskCardHtml(t, opts = {}) {
-        const { isFocus = false, isPast = false, isOverlapping = false, showDateBadge = false, canMoveUp = false, canMoveDown = false, mode = 'day' } = opts;
+        const {
+          isFocus = false,
+          isPast = false,
+          isOverlapping = false,
+          isDoneRow = false,
+          showDateBadge = false,
+          canMoveUp = false,
+          canMoveDown = false,
+          mode = 'day'
+        } = opts;
         const dur = normDur(t.durationMin, 10);
         const startMin = normStartMin(t.startMin);
         const endMin = startMin !== null ? startMin + dur : null;
-
-        const cardCls = isFocus
-          ? 'bg-neutral-900 border-neutral-900 text-white'
-          : (isPast
-              ? 'bg-neutral-50 border-neutral-200 text-neutral-500'
-              : 'bg-white border-neutral-300 hover:border-neutral-400 text-neutral-900');
-        const barCls = isFocus
-          ? 'bg-white'
-          : (isPast
-              ? 'bg-neutral-300'
-              : (startMin !== null ? 'bg-neutral-500' : 'bg-transparent border-l-2 border-dashed border-neutral-300'));
-        const metaCls = isFocus ? 'text-neutral-300' : 'text-neutral-500';
+        const isRout = isRoutineTask(t);
+        const streak = isRout ? getRoutineStreak(t, ui.selectedDate) : 0;
+        const routMeta = isRout ? `${formatRoutineLabel(t.routine)}${streak > 0 ? ` · ${streak}일째` : ''}` : '';
+      /* buildTaskCardHtml - 완료된 루틴 카드 좌측 선·체크 원을 블루로 변경 */
+        const cardCls = isDoneRow
+          ? 'bg-neutral-50 border-neutral-200 text-neutral-400'
+          : (isFocus
+              ? 'bg-neutral-900 border-neutral-900 text-white'
+              : (isPast
+                  ? 'bg-neutral-50 border-neutral-200 text-neutral-500'
+                  : 'bg-white border-neutral-300 hover:border-neutral-400 text-neutral-900'));
+        const barCls = isDoneRow
+          ? 'bg-blue-300'
+          : (isFocus
+              ? 'bg-white'
+              : (isPast
+                  ? 'bg-neutral-300'
+                  : (startMin !== null ? 'bg-neutral-500' : 'bg-transparent border-l-2 border-dashed border-neutral-300')));
+        const metaCls = isDoneRow ? 'text-neutral-400' : (isFocus ? 'text-neutral-300' : 'text-neutral-500');
         const periodCls = 'text-neutral-400';
-        const checkCls = isFocus
-          ? 'border-neutral-400 hover:border-white text-transparent'
-          : 'border-neutral-400 hover:border-neutral-900 text-transparent';
+        const checkCls = isDoneRow
+          ? 'bg-blue-600 border-blue-600 text-white'
+          : (isFocus
+              ? 'border-neutral-400 hover:border-white text-transparent'
+              : 'border-neutral-400 hover:border-neutral-900 text-transparent');
         const pillCls = isFocus
           ? 'text-neutral-200 hover:bg-white/15'
           : 'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900';
+        const routBadgeCls = isDoneRow
+          ? 'bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/80'
+          : (isFocus
+              ? 'bg-blue-200 hover:bg-blue-100 text-blue-950 border border-blue-200'
+              : 'bg-blue-100 hover:bg-blue-200 text-blue-900 border border-blue-200');
 
         const leftHtml = startMin !== null
           ? (() => {
@@ -1332,7 +1570,7 @@
               return `
                 <button type="button" data-action="edit-time" data-id="${esc(t.id)}" class="w-11 shrink-0 text-right flex flex-col justify-center leading-tight tabular-nums select-none">
                   <span class="text-[10px] font-medium ${periodCls}">${hm.period}</span>
-                  <span class="text-[12px] font-bold ${isFocus ? 'text-white' : (isPast ? 'text-neutral-500' : 'text-neutral-900')}">${hm.time}</span>
+                  <span class="text-[12px] font-bold ${isDoneRow ? 'text-neutral-400' : (isFocus ? 'text-white' : (isPast ? 'text-neutral-500' : 'text-neutral-900'))}">${hm.time}</span>
                 </button>`;
             })()
           : `
@@ -1347,19 +1585,22 @@
           ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${isFocus ? 'bg-white/20 text-white' : 'bg-neutral-200 text-neutral-700'}">겹침</span>`
           : '';
 
-        const rangeText = startMin !== null
+        const rangeBase = startMin !== null
           ? `${formatAmPm(startMin)}–${formatAmPm(endMin, startMin)} · ${formatDur(dur)}`
           : `${showDateBadge ? `${formatShortDate(t.date)} · ` : ''}${formatDur(dur)}`;
+        const rangeText = routMeta ? `${rangeBase} · ${routMeta}` : rangeBase;
 
         let actionsHtml = '';
-        if (mode === 'day') {
+        if (mode === 'day' && !isDoneRow) {
           actionsHtml = `
             <div class="flex items-center gap-0.5 shrink-0">
               ${startMin === null ? `
                 <button type="button" data-action="move-up" data-id="${esc(t.id)}" ${canMoveUp ? '' : 'disabled'} aria-label="위로" class="h-6 w-6 rounded text-[10px] font-bold disabled:opacity-25 ${pillCls} select-none">▲</button>
                 <button type="button" data-action="move-down" data-id="${esc(t.id)}" ${canMoveDown ? '' : 'disabled'} aria-label="아래로" class="h-6 w-6 rounded text-[10px] font-bold disabled:opacity-25 ${pillCls} select-none">▼</button>
               ` : ''}
-              <button type="button" data-action="move-later" data-id="${esc(t.id)}" class="h-6 px-1.5 rounded text-[11px] font-medium ${pillCls} whitespace-nowrap select-none">나중</button>
+              ${isRout
+                ? `<button type="button" data-action="routine-rest" data-id="${esc(t.id)}" class="h-6 px-1.5 rounded text-[11px] font-medium ${pillCls} whitespace-nowrap select-none">쉼</button>`
+                : `<button type="button" data-action="move-later" data-id="${esc(t.id)}" class="h-6 px-1.5 rounded text-[11px] font-medium ${pillCls} whitespace-nowrap select-none">나중</button>`}
             </div>`;
         } else if (mode === 'later') {
           actionsHtml = `
@@ -1379,9 +1620,10 @@
               ${mode === 'later' ? '' : `<span class="w-[3px] self-stretch rounded-full my-0.5 shrink-0 ${barCls}" aria-hidden="true"></span>`}
               <div class="flex-1 min-w-0">
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="text-[13px] font-semibold leading-snug break-words min-w-0">${esc(t.title)}</span>
+                  <span class="text-[13px] font-semibold leading-snug break-words min-w-0 ${isDoneRow ? 'line-through' : ''}">${esc(t.title)}</span>
                   ${statusBadge}
                   ${overlapBadge}
+                  ${isRout ? `<button type="button" data-action="open-routine" data-id="${esc(t.id)}" class="px-1.5 py-0.5 rounded ${routBadgeCls} text-[10px] font-bold leading-none shrink-0 select-none">루틴</button>` : ''}
                   ${t.thinking ? `<button type="button" data-action="open-vs" data-id="${esc(t.id)}" class="px-1.5 py-0.5 rounded bg-amber-300 hover:bg-amber-200 text-neutral-950 text-[10px] font-bold leading-none shrink-0 select-none">VS</button>` : ''}
                 </div>
                 <div class="mt-1 flex items-center justify-between gap-1.5">
@@ -1389,7 +1631,7 @@
                   ${actionsHtml}
                 </div>
               </div>
-              <button type="button" data-action="toggle-done" data-id="${esc(t.id)}" aria-label="완료 표시" class="w-6 h-6 -mr-0.5 rounded-full flex items-center justify-center shrink-0 select-none">
+              <button type="button" data-action="toggle-done" data-id="${esc(t.id)}" aria-label="${isDoneRow ? '완료 취소' : '완료 표시'}" class="w-6 h-6 -mr-0.5 rounded-full flex items-center justify-center shrink-0 select-none">
                 <span class="w-4 h-4 rounded-full border ${checkCls} flex items-center justify-center text-[10px] font-bold transition">✓</span>
               </button>
             </div>
@@ -1401,9 +1643,9 @@
         const isToday = ui.selectedDate === today;
         const shortLbl = formatShortDate(ui.selectedDate);
 
-        // 1) 지난 미완료 (오늘 화면에서만 존재할 때 표시)
+        // 1) 지난 미완료 (일반 할 일만 표시 — 루틴은 지나도 죄책감 목록에 쌓지 않음)
         const pastItems = isToday
-          ? state.tasks.filter((t) => t.date && t.date < today && !t.done).sort((a, b) => a.date.localeCompare(b.date) || ((a.startMin ?? 9999) - (b.startMin ?? 9999)))
+          ? state.tasks.filter((t) => !isRoutineTask(t) && t.date && t.date < today && !t.done).sort((a, b) => a.date.localeCompare(b.date) || ((a.startMin ?? 9999) - (b.startMin ?? 9999)))
           : [];
         const pastSec = document.getElementById('past-section');
         pastSec.classList.toggle('hidden', pastItems.length === 0);
@@ -1417,14 +1659,25 @@
           }
         }
 
-        // 2) 선택일 미완료 목록
-        const dayTasks = state.tasks.filter((t) => t.date === ui.selectedDate && !t.done);
+        // 2) 선택일 활성 목록 + 오늘 끝낸/쉰 루틴 분리
+        const dayTasks = state.tasks.filter((t) => isTaskActiveOnDate(t, ui.selectedDate));
+        const doneRoutines = state.tasks
+          .filter((t) => isRoutineTask(t) && doesRoutineOccurOnDate(t, ui.selectedDate) && isTaskDoneOnDate(t, ui.selectedDate))
+          .sort((a, b) => (a.startMin ?? 9999) - (b.startMin ?? 9999));
+        const restRoutines = state.tasks
+          .filter((t) => isRoutineTask(t) && doesRoutineOccurOnDate(t, ui.selectedDate) && !isTaskDoneOnDate(t, ui.selectedDate) && isRoutineRestOnDate(t, ui.selectedDate))
+          .sort((a, b) => (a.startMin ?? 9999) - (b.startMin ?? 9999));
+
         const totalMin = dayTasks.reduce((s, t) => s + normDur(t.durationMin, 10), 0);
-        document.getElementById('day-heading').innerHTML = `${shortLbl} 할 일 <span id="day-count" class="font-medium text-neutral-400 tabular-nums">${dayTasks.length}</span>`;
+        const rStats = getDayRoutineStats(ui.selectedDate);
+        const dotHtml = rStats.total > 0
+          ? ` <button type="button" data-action="routine-dot-info" title="${esc(rStats.label)}" aria-label="${esc(rStats.label)}" class="inline-block w-2.5 h-2.5 rounded-full ${rStats.colorCls} align-middle ml-1 -mt-0.5 select-none transition"></button>`
+          : '';
+        document.getElementById('day-heading').innerHTML = `${shortLbl} 할 일 <span id="day-count" class="font-medium text-neutral-400 tabular-nums">${dayTasks.length}</span>${dotHtml}`;
         document.getElementById('day-total').textContent = totalMin > 0 ? `총 ${formatDur(totalMin)}` : '';
 
         const listEl = document.getElementById('day-list');
-        if (!dayTasks.length) {
+        if (!dayTasks.length && !doneRoutines.length && !restRoutines.length) {
           listEl.innerHTML = `
             <div class="rounded-lg border border-dashed border-neutral-300 bg-white px-4 py-6 text-center space-y-2">
               <div class="text-xs font-medium text-neutral-400">${shortLbl} 할 일이 비어 있습니다.</div>
@@ -1494,12 +1747,30 @@
           });
         }
 
+        // 완료된 루틴 (신호등 성취감이 보이도록 아래에 옅게 표시)
+        doneRoutines.forEach((t) => {
+          html.push(buildTaskCardHtml(t, { isDoneRow: true, mode: 'day' }));
+        });
+
+        // 쉬기로 한 루틴 (실패 아닌 쉼 흐름 표시 · 바로 복구 가능)
+        restRoutines.forEach((t) => {
+          html.push(`
+            <div data-task-card="${esc(t.id)}" class="rounded-md border border-dashed border-neutral-200 bg-neutral-50 px-2.5 py-1.5 flex items-center justify-between gap-2 text-neutral-400 cursor-pointer">
+              <div class="flex items-center gap-1.5 min-w-0 flex-1">
+                <span class="px-1.5 py-0.5 rounded bg-neutral-200/80 text-neutral-600 text-[10px] font-semibold shrink-0">${isToday ? '오늘 쉼' : `${shortLbl} 쉼`}</span>
+                <span class="text-xs font-medium truncate">${esc(t.title)}</span>
+                <button type="button" data-action="open-routine" data-id="${esc(t.id)}" class="px-1.5 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/80 text-[10px] font-bold leading-none shrink-0 select-none">루틴</button>
+              </div>
+              <button type="button" data-action="routine-unrest" data-id="${esc(t.id)}" class="h-6 px-2 rounded border border-neutral-200 bg-white hover:bg-neutral-100 text-[11px] font-medium text-neutral-600 whitespace-nowrap shrink-0 select-none">복구</button>
+            </div>`);
+        });
+
         listEl.innerHTML = html.join('');
       }
 
       function renderLater() {
         const laterTasks = state.tasks
-          .filter((t) => t.date === null && !t.done)
+          .filter((t) => !isRoutineTask(t) && t.date === null && !t.done)
           .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
         document.getElementById('later-count').textContent = String(laterTasks.length);
         document.getElementById('later-arrow').textContent = ui.showLater ? '▾' : '▸';
@@ -1652,10 +1923,10 @@
           return;
         }
 
-        /* ---- 탭 2: 하루 짜기 (온종일 풀코스 추천) ---- */
+        /* ---- 탭 2: 하루 추천 (온종일 풀코스 추천) ---- */
         const modeMeta = DAY_MODES.find((m) => m.id === ui.dayMode) || DAY_MODES[0];
-        const existingCount = state.tasks.filter((t) => t.date === ui.selectedDate && !t.done && normStartMin(t.startMin) !== null).length;
-        const laterCount = state.tasks.filter((t) => t.date === null && !t.done).length;
+        const existingCount = getBusyTimedTasksOnDate(ui.selectedDate).length;
+        const laterCount = state.tasks.filter((t) => !isRoutineTask(t) && t.date === null && !t.done).length;
         const showLaterOpt = laterCount > 0 && (ui.dayMode === 'weekday' || ui.dayMode === 'holiday');
 
         const modeChipsHtml = `
@@ -1764,7 +2035,7 @@
         state.tasks.push({
           id: uid(), title: dp.title, durationMin: dp.durationMin,
           date: targetDate, startMin, order: getNextUntimedOrder(targetDate),
-          done: false, thinking: detectThinking(raw), decisionId: null
+          done: false, thinking: detectThinking(raw), decisionId: null, routine: null
         });
         recordHabitSignal('input_add', { title: dp.title, durationMin: dp.durationMin, startMin });
         input.value = '';
@@ -1820,7 +2091,7 @@
         items.forEach((it) => state.tasks.push({
           id: uid(), title: it.title, durationMin: it.durationMin,
           date: targetDate, startMin: normStartMin(it.startMin), order: ord++,
-          done: false, thinking: Boolean(it.thinking), decisionId: null
+          done: false, thinking: Boolean(it.thinking), decisionId: null, routine: null
         }));
         input.value = '';
         input.style.height = 'auto';
@@ -1832,7 +2103,7 @@
           : `${items.length}개로 나눠 추가했습니다.`, true);
       }
 
-      /* ================= 얇은 인라인 1개 추천 & 하루 짜기 ================= */
+      /* ================= 얇은 인라인 1개 추천 & 하루 추천 ================= */
       function triggerInlineRecommend(initialTab = 'single') {
         ui.trayOpen = false;
         ui.recOpen = true;
@@ -1859,7 +2130,9 @@
         ui.recLoading = true;
         renderComposer();
 
-        const existingTitles = state.tasks.filter((t) => !t.done).map((t) => t.title);
+        const existingTitles = state.tasks
+          .filter((t) => isRoutineTask(t) ? doesRoutineOccurOnDate(t, ui.selectedDate) : !t.done)
+          .map((t) => t.title);
         const avoidTitles = [...new Set([...ui.recHistory, ...existingTitles])];
         const profileText = getEffectiveProfile();
         const habitSummary = buildHabitSummaryForPrompt(state.habitStats, null);
@@ -1908,7 +2181,8 @@
           order: getNextUntimedOrder(targetDate),
           done: false,
           thinking: detectThinking(title),
-          decisionId: null
+          decisionId: null,
+          routine: null
         });
         recordHabitSignal('rec_accept', { title, durationMin });
         ui.recItem = null;
@@ -1940,12 +2214,11 @@
         ui.dayPlan = null;
         renderComposer();
 
-        const busyTasks = state.tasks
-          .filter((t) => t.date === dateStr && !t.done && normStartMin(t.startMin) !== null)
-          .sort((a, b) => a.startMin - b.startMin);
+        const busyTasks = getBusyTimedTasksOnDate(dateStr);
         const busyIntervals = busyTasks.map((t) => [t.startMin, t.startMin + normDur(t.durationMin, 10)]);
+        const untimedRoutinesToday = state.tasks.filter((t) => isRoutineTask(t) && doesRoutineOccurOnDate(t, dateStr) && normStartMin(t.startMin) === null);
         const laterTasks = includeLater
-          ? state.tasks.filter((t) => t.date === null && !t.done).slice(0, 5)
+          ? state.tasks.filter((t) => !isRoutineTask(t) && t.date === null && !t.done).slice(0, 5)
           : [];
         const laterMap = new Map(laterTasks.map((t) => [t.id, t]));
 
@@ -1966,11 +2239,13 @@
             const busyDesc = busyTasks.length
               ? busyTasks.map((t) => `${minToHHMM(t.startMin)}~${minToHHMM(t.startMin + normDur(t.durationMin, 10))} (${t.title})`).join(', ')
               : '없음';
+            const routSkipTitles = untimedRoutinesToday.map((t) => t.title);
             const laterDesc = laterTasks.length
               ? laterTasks.map((t) => `id:${t.id}|${t.title}(${t.durationMin}분)`).join(', ')
               : '없음';
-            const avoidDesc = ui.dayPlanPrevTitles.length
-              ? `\n이전 추천과 겹치지 않게 완전히 다른 식사 메뉴와 활동 조합으로 새롭게 구성할 것 (시도 #${ui.dayPlanVersion}). 피할 제목: ${ui.dayPlanPrevTitles.join(', ')}`
+            const avoidPool = [...new Set([...ui.dayPlanPrevTitles, ...routSkipTitles])];
+            const avoidDesc = avoidPool.length
+              ? `\n이전 추천·기존 루틴과 겹치지 않게 다른 메뉴와 활동 조합으로 구성할 것 (시도 #${ui.dayPlanVersion}). 피할 제목: ${avoidPool.join(', ')}`
               : '';
             const habitSummary = buildHabitSummaryForPrompt(state.habitStats, mode);
 
@@ -2060,19 +2335,21 @@
               order: getNextUntimedOrder(targetDate),
               done: false,
               thinking: detectThinking(it.title),
-              decisionId: null
+              decisionId: null,
+              routine: null
             });
           }
         });
 
         ui.dayPlan = null;
+        ui.dayPlanPrevTitles = [];
         ui.recOpen = false;
         saveState();
         renderAll();
-        showToast(`${formatShortDate(targetDate)} 일정 ${picked.length}개를 넣었습니다.`, true);
+        showToast(`${formatShortDate(targetDate)} 일정 ${picked.length}개를 한 번에 넣었습니다.`, true);
       }
 
-      /* ================= 통합 시트 (Modal 1: task | settings) ================= */
+      /* ================= 통합 편집 시트 ================= */
       function closeEditor() {
         clearArmed();
         ui.editorMode = null;
@@ -2081,19 +2358,42 @@
       }
 
       function updateEditTaskPreview() {
-        const durInp = document.getElementById('ed-dur');
-        const timeInp = document.getElementById('ed-time');
-        const prev = document.getElementById('ed-time-preview');
-        if (!durInp) return;
-        const dur = normDur(durInp.value, 10);
-        ui.editDur = dur;
+        const durEl = document.getElementById('ed-dur');
+        const timeEl = document.getElementById('ed-time');
+        const prevEl = document.getElementById('ed-time-preview');
+        const durVal = normDur(durEl?.value, ui.editDur || 10);
+        ui.editDur = durVal;
+
         document.querySelectorAll('.ed-dur-btn').forEach((btn) => {
-          const on = Number(btn.dataset.dur) === dur;
-          btn.className = `ed-dur-btn py-1.5 rounded-md border text-xs font-semibold tabular-nums transition ${on ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-700 border-neutral-200 hover:bg-neutral-100'}`;
+          const on = Number(btn.dataset.dur) === durVal;
+          btn.className = `ed-dur-btn py-1.5 rounded-md border text-xs font-semibold tabular-nums select-none transition ${on ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-100'}`;
         });
-        if (prev && timeInp) {
-          const sm = hhmmToMin(timeInp.value);
-          prev.textContent = sm !== null ? `${formatAmPm(sm)}–${formatAmPm(sm + dur, sm)}` : '시간 미정';
+
+        if (prevEl) {
+          const sm = hhmmToMin(timeEl?.value || '');
+          prevEl.textContent = sm !== null
+            ? `${formatAmPm(sm)}–${formatAmPm(sm + durVal, sm)}`
+            : `미정 · ${formatDur(durVal)}`;
+        }
+      }
+
+      function syncEditorRoutineUI() {
+        const chk = document.getElementById('ed-routine');
+        const opts = document.getElementById('ed-routine-opts');
+        const daysWrap = document.getElementById('ed-routine-days');
+        if (!chk || !opts) return;
+        const on = chk.checked;
+        opts.classList.toggle('hidden', !on);
+        document.querySelectorAll('[data-action="ed-routine-freq"]').forEach((btn) => {
+          const active = btn.dataset.freq === ui.editRoutineFreq;
+          btn.className = `py-1 rounded border text-[11px] font-semibold select-none transition ${active ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-100'}`;
+        });
+        if (daysWrap) {
+          daysWrap.classList.toggle('hidden', !(on && ui.editRoutineFreq === 'custom'));
+          daysWrap.innerHTML = DAY_ORDER_MON_FIRST.map((d) => {
+            const active = ui.editRoutineDays.includes(d);
+            return `<button type="button" data-action="ed-routine-day" data-day="${d}" class="h-7 rounded border text-[11px] font-semibold select-none transition ${active ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-100'}">${DAY_KO[d]}</button>`;
+          }).join('');
         }
       }
 
@@ -2109,7 +2409,10 @@
         if (mode === 'task') {
           const t = getTask(id);
           if (!t) { closeEditor(); return; }
+          const isRout = isRoutineTask(t);
           ui.editDur = normDur(t.durationMin, 10);
+          ui.editRoutineFreq = isRout ? t.routine.freq : 'daily';
+          ui.editRoutineDays = (isRout && Array.isArray(t.routine.days) && t.routine.days.length) ? [...t.routine.days] : [1, 3, 5];
           titleEl.textContent = '할 일 편집';
           bodyEl.innerHTML = `
             <div>
@@ -2118,8 +2421,8 @@
             </div>
             <div class="grid grid-cols-2 gap-2">
               <div>
-                <label class="block text-xs font-semibold text-neutral-600 mb-1">날짜 (비우면 나중)</label>
-                <input id="ed-date" type="date" value="${esc(t.date || '')}" class="w-full px-2 py-1.5 rounded-md border border-neutral-300 text-xs font-medium outline-none focus:border-neutral-900" />
+                <label class="block text-xs font-semibold text-neutral-600 mb-1">${isRout ? '시작 날짜' : '날짜 (비우면 나중)'}</label>
+                <input id="ed-date" type="date" value="${esc((isRout ? t.routine.startDate : t.date) || '')}" class="w-full px-2 py-1.5 rounded-md border border-neutral-300 text-xs font-medium outline-none focus:border-neutral-900" />
               </div>
               <div>
                 <label class="block text-xs font-semibold text-neutral-600 mb-1">시작 시각 (선택)</label>
@@ -2147,6 +2450,23 @@
             </div>
             <div class="p-2.5 rounded-lg bg-neutral-50 border border-neutral-200 space-y-2">
               <label class="flex items-center justify-between cursor-pointer">
+                <span class="text-xs font-semibold text-neutral-900">루틴으로 반복하기 (루틴 배지)</span>
+                <input id="ed-routine" type="checkbox" ${isRout ? 'checked' : ''} class="w-4 h-4 accent-blue-600" />
+              </label>
+              <div id="ed-routine-opts" class="${isRout ? '' : 'hidden'} space-y-1.5">
+                <div class="grid grid-cols-4 gap-1">
+                  ${[['daily', '매일'], ['weekdays', '평일'], ['weekends', '주말'], ['custom', '요일']].map(([f, lbl]) => `<button type="button" data-action="ed-routine-freq" data-freq="${f}" class="py-1 rounded border text-[11px] font-semibold">${lbl}</button>`).join('')}
+      /* openEditor - 남아 있던 중복 에메랄드 버튼 블록 및 잉여 닫는 태그 정리 */
+              <div id="ed-routine-opts" class="${isRout ? '' : 'hidden'} space-y-1.5">
+                <div class="grid grid-cols-4 gap-1">
+                  ${[['daily', '매일'], ['weekdays', '평일'], ['weekends', '주말'], ['custom', '요일']].map(([f, lbl]) => `<button type="button" data-action="ed-routine-freq" data-freq="${f}" class="py-1 rounded border text-[11px] font-semibold">${lbl}</button>`).join('')}
+                </div>
+                <div id="ed-routine-days" class="hidden grid grid-cols-7 gap-1"></div>
+              </div>
+              ${isRout ? `<button type="button" data-action="open-routine" data-id="${esc(t.id)}" class="w-full py-1.5 rounded-md bg-blue-100 hover:bg-blue-200 text-blue-900 border border-blue-200 text-xs font-bold transition">루틴 7일 신호등 보기</button>` : ''}
+            </div>
+            <div class="p-2.5 rounded-lg bg-neutral-50 border border-neutral-200 space-y-2">
+              <label class="flex items-center justify-between cursor-pointer">
                 <span class="text-xs font-semibold text-neutral-900">고민 중 표시 (VS 배지)</span>
                 <input id="ed-thinking" type="checkbox" ${t.thinking ? 'checked' : ''} class="w-4 h-4 accent-neutral-900" />
               </label>
@@ -2159,12 +2479,13 @@
               <button type="button" data-action="ed-save-task" class="px-4 py-1.5 rounded-md bg-neutral-900 hover:bg-neutral-700 text-white text-xs font-semibold select-none">저장</button>
             </div>`;
           updateEditTaskPreview();
+          syncEditorRoutineUI();
           if (focusTime) setTimeout(() => document.getElementById('ed-time')?.focus(), 60);
         } else if (mode === 'settings') {
           ui.settingsDraftPresetId = state.profilePresetId || 'worker';
           const hasKey = Boolean(getApiKey());
           const doneTasks = state.tasks
-            .filter((t) => t.done)
+            .filter((t) => !isRoutineTask(t) && t.done)
             .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
           titleEl.textContent = '설정 & 백업';
           bodyEl.innerHTML = `
@@ -2252,6 +2573,137 @@
         } catch {
           showToast('백업 저장에 실패했습니다.');
         }
+      }
+
+      /* ================= 루틴 7일 신호등 모달 (VS 대칭 미니 시트) ================= */
+      function closeRoutineModal() {
+        clearArmed();
+        ui.activeRoutineId = null;
+        document.getElementById('routine-modal').classList.add('hidden');
+        renderAll();
+      }
+
+      function openRoutineModal(taskId) {
+        const t = getTask(taskId);
+        if (!t || !isRoutineTask(t)) return;
+        if (ui.editorMode !== null) closeEditor();
+        clearArmed();
+        ui.activeRoutineId = t.id;
+        renderRoutineModal();
+        document.getElementById('routine-modal').classList.remove('hidden');
+      }
+
+      function renderRoutineModal() {
+        const t = getTask(ui.activeRoutineId);
+        if (!t || !isRoutineTask(t)) {
+          closeRoutineModal();
+          return;
+        }
+        const r = t.routine;
+        const today = getTodayStr();
+        const refDate = ui.selectedDate;
+        const refLbl = refDate === today ? '오늘' : formatShortDate(refDate);
+        const streak = getRoutineStreak(t, refDate);
+        const weekDates = getWeekDatesMonFirst(refDate);
+
+        // 이번 주 (refDate가 포함된 월~일) 달성률 계산
+        let wActive = 0;
+        let wDone = 0;
+        weekDates.forEach((d) => {
+          if (d > today || !doesRoutineOccurOnDate(t, d) || isRoutineRestOnDate(t, d)) return;
+          wActive += 1;
+          if (isTaskDoneOnDate(t, d)) wDone += 1;
+        });
+        const wPct = wActive > 0 ? Math.round((wDone / wActive) * 100) : null;
+        const dotColor = wPct === null
+          ? 'bg-neutral-300'
+          : (wPct >= 60 ? 'bg-emerald-500' : (wPct >= 20 ? 'bg-amber-400' : 'bg-rose-300'));
+
+        const isRestingRef = isRoutineRestOnDate(t, refDate);
+        const canRestRef = doesRoutineOccurOnDate(t, refDate);
+
+        document.getElementById('routine-body').innerHTML = `
+          <div class="space-y-1">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-sm font-bold text-neutral-900 break-words">${esc(t.title)}</span>
+              <span class="text-[11px] text-neutral-400 tabular-nums shrink-0">${formatDur(t.durationMin)}</span>
+            </div>
+            <div class="flex items-center gap-1.5 text-[11px] text-neutral-600">
+              <span class="w-2 h-2 rounded-full ${dotColor} shrink-0"></span>
+              <span class="tabular-nums">${formatRoutineLabel(r)}${streak > 0 ? ` · ${streak}일째 이어가는 중` : ''}${wPct !== null ? ` · 이번 주 ${wPct}%` : ''}</span>
+            </div>
+          </div>
+
+          <div class="p-2.5 rounded-lg bg-neutral-50 border border-neutral-200 space-y-2">
+            <div class="flex items-center justify-between text-[11px]">
+              <span class="font-semibold text-neutral-900">이번 주 7일 신호등</span>
+              <span class="text-neutral-400">눌러서 완료 체크</span>
+            </div>
+            <div class="grid grid-cols-7 gap-1 text-center">
+              ${weekDates.map((d) => {
+                const dow = parseDateStr(d).getDay();
+                const isSelected = d === refDate;
+                const occurs = doesRoutineOccurOnDate(t, d);
+                const done = isTaskDoneOnDate(t, d);
+                const rest = isRoutineRestOnDate(t, d);
+                const isFuture = d > today;
+                const clickable = occurs && !isFuture;
+      /* renderRoutineModal - 월~일 7일 완료 원과 완료 범례 점을 블루로 변경 */
+                let cls = 'bg-neutral-50 border border-neutral-200 text-neutral-300';
+                let mark = '·';
+                if (!occurs) {
+                  cls = 'bg-transparent border border-transparent text-neutral-300';
+                  mark = '·';
+                } else if (done) {
+                  cls = 'bg-blue-600 border border-blue-600 text-white font-bold';
+                  mark = '✓';
+                } else if (rest) {
+                  cls = 'bg-neutral-200 border border-neutral-300 text-neutral-600 text-[10px] font-semibold';
+                  mark = '쉼';
+                } else if (isFuture) {
+                  cls = 'bg-white border border-dashed border-neutral-300 text-neutral-300';
+                  mark = '·';
+                } else if (d === today) {
+                  cls = 'bg-white border border-neutral-400 text-neutral-500';
+                  mark = '○';
+                } else {
+                  cls = 'bg-rose-100 border border-rose-200 text-rose-700 font-bold';
+                  mark = '–';
+                }
+
+                return `
+                  <div class="space-y-1">
+                    <div class="text-[10px] font-medium ${d === today ? 'text-neutral-900 font-bold' : 'text-neutral-500'}">${DAY_KO[dow]}</div>
+                    <button type="button" data-action="routine-toggle-date" data-date="${d}" ${clickable ? '' : 'disabled'} aria-label="${formatShortDate(d)}" class="w-8 h-8 mx-auto rounded-full flex items-center justify-center text-xs ${cls} ${isSelected ? 'ring-2 ring-neutral-900 ring-offset-1' : ''} ${clickable ? 'cursor-pointer hover:opacity-85' : 'cursor-default'} select-none transition">${mark}</button>
+                  </div>`;
+              }).join('')}
+            </div>
+            <div class="flex items-center justify-end gap-2.5 text-[10px] text-neutral-400 pt-0.5">
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-blue-600"></span>완료</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-neutral-300"></span>쉼</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-200"></span>미실행</span>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <span class="block text-xs font-semibold text-neutral-900">반복 설정</span>
+            <div class="grid grid-cols-4 gap-1.5">
+              ${[['daily', '매일'], ['weekdays', '평일'], ['weekends', '주말'], ['custom', '요일']].map(([f, lbl]) => `
+                <button type="button" data-action="routine-freq" data-freq="${f}" class="h-8 rounded-md border text-xs font-semibold select-none transition ${r.freq === f ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-neutral-700 border-neutral-200 hover:bg-neutral-100'}">${lbl}</button>
+              `).join('')}
+            </div>
+            ${r.freq === 'custom' ? `
+              <div class="grid grid-cols-7 gap-1 pt-0.5">
+                ${DAY_ORDER_MON_FIRST.map((d) => {
+                  const on = Array.isArray(r.days) && r.days.includes(d);
+                  return `<button type="button" data-action="routine-day" data-day="${d}" class="h-8 rounded-md border text-xs font-semibold select-none transition ${on ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-100'}">${DAY_KO[d]}</button>`;
+                }).join('')}
+              </div>` : ''}
+          </div>`;
+
+        document.getElementById('routine-footer').innerHTML = `
+          <button type="button" data-action="${isRestingRef ? 'routine-unrest' : 'routine-rest'}" data-id="${esc(t.id)}" ${canRestRef ? '' : 'disabled'} class="flex-1 py-2 rounded-md border border-neutral-300 bg-white hover:bg-neutral-100 disabled:opacity-40 text-xs font-semibold text-neutral-800 whitespace-nowrap select-none transition">${isRestingRef ? `${refLbl} 쉼 취소` : `${refLbl}만 쉬기`}</button>
+          <button type="button" data-action="routine-disable" class="px-3.5 py-2 rounded-md border border-neutral-200 bg-white hover:bg-neutral-100 text-xs font-semibold text-neutral-600 whitespace-nowrap select-none transition">루틴 해제</button>`;
       }
 
       /* ================= VS 모달 (세로 카드형 · 가로 스크롤 0%) ================= */
@@ -2502,7 +2954,8 @@
             order,
             done: false,
             thinking: false,
-            decisionId: dec.id
+            decisionId: dec.id,
+            routine: null
           };
           state.tasks.push(target);
           dec.linkedTaskId = target.id;
@@ -2561,6 +3014,7 @@
           }
           if (e.target.id === 'editor-modal') closeEditor();
           if (e.target.id === 'vs-modal') closeVsModal();
+          if (e.target.id === 'routine-modal') closeRoutineModal();
         });
 
         document.getElementById('import-file-input').addEventListener('change', (e) => {
@@ -2601,6 +3055,116 @@
               case 'open-vs':
                 openVsModal(el.dataset.id);
                 break;
+              case 'open-routine':
+                openRoutineModal(el.dataset.id);
+                break;
+              case 'close-routine':
+                closeRoutineModal();
+                break;
+              case 'routine-dot-info': {
+                const rs = getDayRoutineStats(ui.selectedDate);
+                if (rs.label) showToast(rs.label);
+                break;
+              }
+              case 'routine-rest': {
+                const t = getTask(el.dataset.id);
+                if (!t || !isRoutineTask(t)) break;
+                const dStr = ui.selectedDate;
+                pushUndo();
+                t.routine.restDates = t.routine.restDates || {};
+                t.routine.doneDates = t.routine.doneDates || {};
+                t.routine.restDates[dStr] = true;
+                delete t.routine.doneDates[dStr];
+                recordHabitSignal('routine_rest', { date: dStr, title: t.title, durationMin: t.durationMin });
+                saveState();
+                renderAll();
+                if (ui.activeRoutineId === t.id) renderRoutineModal();
+                showToast(`'${t.title}' ${dStr === getTodayStr() ? '오늘' : formatShortDate(dStr)}만 쉼 (흐름 유지)`, true);
+                break;
+              }
+              case 'routine-unrest': {
+                const t = getTask(el.dataset.id);
+                if (!t || !isRoutineTask(t)) break;
+                const dStr = ui.selectedDate;
+                pushUndo();
+                if (t.routine.restDates) delete t.routine.restDates[dStr];
+                saveState();
+                renderAll();
+                if (ui.activeRoutineId === t.id) renderRoutineModal();
+                showToast(`'${t.title}' 쉼을 취소했습니다.`, true);
+                break;
+              }
+              case 'routine-toggle-date': {
+                const t = getTask(ui.activeRoutineId);
+                const dStr = el.dataset.date;
+                if (!t || !isRoutineTask(t) || !isValidDateStr(dStr) || dStr > getTodayStr()) break;
+                pushUndo();
+                t.routine.doneDates = t.routine.doneDates || {};
+                t.routine.restDates = t.routine.restDates || {};
+                const wasDone = Boolean(t.routine.doneDates[dStr]);
+                if (wasDone) {
+                  delete t.routine.doneDates[dStr];
+                } else {
+                  t.routine.doneDates[dStr] = true;
+                  delete t.routine.restDates[dStr];
+                }
+                recordHabitSignal(wasDone ? 'uncomplete' : 'complete', {
+                  title: t.title,
+                  durationMin: t.durationMin,
+                  startMin: t.startMin
+                });
+                saveState();
+                renderAll();
+                renderRoutineModal();
+                break;
+              }
+              case 'routine-freq': {
+                const t = getTask(ui.activeRoutineId);
+                const freq = el.dataset.freq;
+                if (!t || !isRoutineTask(t) || !ROUTINE_FREQS.includes(freq)) break;
+                pushUndo();
+                t.routine.freq = freq;
+                if (freq === 'custom' && (!Array.isArray(t.routine.days) || !t.routine.days.length)) {
+                  t.routine.days = [1, 3, 5];
+                }
+                saveState();
+                renderAll();
+                renderRoutineModal();
+                break;
+              }
+              case 'routine-day': {
+                const t = getTask(ui.activeRoutineId);
+                const day = Number(el.dataset.day);
+                if (!t || !isRoutineTask(t) || !(day >= 0 && day <= 6)) break;
+                const cur = Array.isArray(t.routine.days) ? [...t.routine.days] : [];
+                if (cur.includes(day)) {
+                  if (cur.length <= 1) { showToast('최소 1개 요일을 선택해 주세요.'); break; }
+                  pushUndo();
+                  t.routine.days = cur.filter((x) => x !== day);
+                } else {
+                  pushUndo();
+                  cur.push(day);
+                  t.routine.days = cur;
+                }
+                saveState();
+                renderAll();
+                renderRoutineModal();
+                break;
+              }
+              case 'routine-disable':
+                confirmTwoTap(el, 'routine-disable', () => {
+                  const t = getTask(ui.activeRoutineId);
+                  if (!t || !isRoutineTask(t)) return;
+                  pushUndo();
+                  t.done = isTaskDoneOnDate(t, ui.selectedDate);
+                  t.date = ui.selectedDate;
+                  t.routine = null;
+                  closeRoutineModal();
+                  saveState();
+                  renderAll();
+                  showToast(`'${t.title}' 일반 할 일로 전환했습니다.`, true);
+                });
+                break;
               case 'open-day-planner':
                 triggerInlineRecommend('day');
                 break;
@@ -2608,6 +3172,29 @@
                 const t = getTask(el.dataset.id);
                 if (!t) break;
                 pushUndo();
+                if (isRoutineTask(t)) {
+                  const dStr = ui.selectedDate;
+                  const wasDone = isTaskDoneOnDate(t, dStr);
+                  t.routine.doneDates = t.routine.doneDates || {};
+                  t.routine.restDates = t.routine.restDates || {};
+                  if (wasDone) {
+                    delete t.routine.doneDates[dStr];
+                  } else {
+                    t.routine.doneDates[dStr] = true;
+                    delete t.routine.restDates[dStr];
+                  }
+                  recordHabitSignal(wasDone ? 'uncomplete' : 'complete', {
+                    title: t.title,
+                    durationMin: t.durationMin,
+                    startMin: t.startMin
+                  });
+                  saveState();
+                  renderAll();
+                  const rs = getDayRoutineStats(dStr);
+                  const greenMsg = (!wasDone && rs.activeCount > 0 && rs.pct >= 60) ? ' · 초록불!' : '';
+                  showToast(wasDone ? `'${t.title}' 완료 취소` : `'${t.title}' 완료! (${getRoutineStreak(t, dStr)}일째${greenMsg})`, true);
+                  break;
+                }
                 t.done = !t.done;
                 if (t.done && !t.date) t.date = getTodayStr();
                 recordHabitSignal(t.done ? 'complete' : 'uncomplete', {
@@ -2648,7 +3235,7 @@
                 const t = getTask(el.dataset.id);
                 if (!t) break;
                 const grp = state.tasks
-                  .filter((x) => x.date === t.date && !x.done && normStartMin(x.startMin) === null)
+                  .filter((x) => isTaskActiveOnDate(x, ui.selectedDate) && normStartMin(x.startMin) === null)
                   .sort((x, y) => (x.order ?? 0) - (y.order ?? 0));
                 const idx = grp.findIndex((x) => x.id === t.id);
                 const next = idx + (a === 'move-up' ? -1 : 1);
@@ -2667,8 +3254,8 @@
               case 'clear-all-done':
                 confirmTwoTap(el, 'clear-all-done', () => {
                   pushUndo();
-                  const removed = state.tasks.filter((t) => t.done);
-                  state.tasks = state.tasks.filter((t) => !t.done);
+                  const removed = state.tasks.filter((t) => !isRoutineTask(t) && t.done);
+                  state.tasks = state.tasks.filter((t) => isRoutineTask(t) || !t.done);
                   const ids = new Set(removed.map((r) => r.id));
                   state.decisions.forEach((d) => { if (ids.has(d.linkedTaskId)) d.linkedTaskId = null; });
                   saveState();
@@ -2678,7 +3265,7 @@
                 });
                 break;
 
-              /* 인라인 AI 추천 / 하루 짜기 카드 */
+              /* 인라인 AI 추천 / 하루 추천 카드 */
               case 'rec-close':
                 ui.recOpen = false;
                 ui.recEditingProfile = false;
@@ -2796,6 +3383,23 @@
                 updateEditTaskPreview();
                 break;
               }
+              case 'ed-routine-freq':
+                ui.editRoutineFreq = el.dataset.freq || 'daily';
+                if (ui.editRoutineFreq === 'custom' && !ui.editRoutineDays.length) ui.editRoutineDays = [1, 3, 5];
+                syncEditorRoutineUI();
+                break;
+              case 'ed-routine-day': {
+                const d = Number(el.dataset.day);
+                if (!(d >= 0 && d <= 6)) break;
+                if (ui.editRoutineDays.includes(d)) {
+                  if (ui.editRoutineDays.length <= 1) { showToast('최소 1개 요일을 선택해 주세요.'); break; }
+                  ui.editRoutineDays = ui.editRoutineDays.filter((x) => x !== d);
+                } else {
+                  ui.editRoutineDays.push(d);
+                }
+                syncEditorRoutineUI();
+                break;
+              }
               case 'ed-save-task': {
                 const t = getTask(ui.editingId);
                 if (!t) break;
@@ -2803,11 +3407,38 @@
                 if (!title) { showToast('이름을 입력해 주세요.'); break; }
                 pushUndo();
                 const dVal = document.getElementById('ed-date').value;
+                const wantRoutine = Boolean(document.getElementById('ed-routine')?.checked);
                 t.title = title;
-                t.date = isValidDateStr(dVal) ? dVal : null;
                 t.startMin = hhmmToMin(document.getElementById('ed-time').value);
                 t.durationMin = normDur(document.getElementById('ed-dur').value, 10);
                 t.thinking = document.getElementById('ed-thinking').checked;
+
+                if (wantRoutine) {
+                  const prevR = isRoutineTask(t) ? t.routine : null;
+                  const baseDate = isValidDateStr(dVal) ? dVal : (prevR?.startDate || ui.selectedDate || getTodayStr());
+                  const safeDays = ui.editRoutineFreq === 'custom'
+                    ? (ui.editRoutineDays.length ? [...ui.editRoutineDays] : [parseDateStr(baseDate).getDay()])
+                    : [];
+                  const nextDoneDates = prevR ? { ...prevR.doneDates } : {};
+                  if (!prevR && t.done && isValidDateStr(t.date || baseDate)) {
+                    nextDoneDates[t.date || baseDate] = true;
+                  }
+                  t.date = baseDate;
+                  t.done = false;
+                  t.routine = {
+                    freq: ROUTINE_FREQS.includes(ui.editRoutineFreq) ? ui.editRoutineFreq : 'daily',
+                    days: safeDays,
+                    startDate: isValidDateStr(dVal) ? dVal : (prevR?.startDate || baseDate),
+                    doneDates: nextDoneDates,
+                    restDates: prevR ? { ...prevR.restDates } : {}
+                  };
+                } else {
+                  if (isRoutineTask(t)) {
+                    t.done = isTaskDoneOnDate(t, ui.selectedDate);
+                    t.routine = null;
+                  }
+                  t.date = isValidDateStr(dVal) ? dVal : null;
+                }
                 closeEditor();
                 saveState();
                 renderAll();
@@ -2874,6 +3505,7 @@
                   ui.selectedDate = getTodayStr();
                   ui.recOpen = false;
                   ui.recItem = null;
+                  ui.recEditingProfile = false;
                   ui.recSkippedProfile = false;
                   ui.recDraftPresetId = 'worker';
                   ui.settingsDraftPresetId = 'worker';
@@ -2881,7 +3513,9 @@
                   ui.dayPlanPrevTitles = [];
                   ui.dayModeManual = false;
                   ui.dayMode = getDefaultDayMode(ui.selectedDate);
+                  ui.activeRoutineId = null;
                   document.getElementById('toast').classList.add('hidden');
+                  document.getElementById('routine-modal').classList.add('hidden');
                   closeEditor();
                   saveState();
                   renderAll();
@@ -3036,6 +3670,10 @@
         });
 
         document.addEventListener('change', (e) => {
+          if (e.target.id === 'ed-routine') {
+            syncEditorRoutineUI();
+            return;
+          }
           if (e.target.dataset?.vsOptName) {
             const dec = getActiveDecision();
             const opt = dec?.options.find((o) => o.id === e.target.dataset.vsOptName);
@@ -3074,6 +3712,7 @@
           if (e.key === 'Escape') {
             if (!document.getElementById('editor-modal').classList.contains('hidden')) closeEditor();
             else if (!document.getElementById('vs-modal').classList.contains('hidden')) closeVsModal();
+            else if (!document.getElementById('routine-modal').classList.contains('hidden')) closeRoutineModal();
             else if (ui.recOpen) { ui.recOpen = false; ui.recEditingProfile = false; ui.dayPlan = null; renderComposer(); }
           }
           if (e.key === 'Enter' && !e.isComposing) {
@@ -3095,7 +3734,7 @@
           }
           lastToday = nowToday;
         }
-        if (ui.editorMode === null && document.getElementById('vs-modal').classList.contains('hidden')) {
+        if (ui.editorMode === null && document.getElementById('vs-modal').classList.contains('hidden') && document.getElementById('routine-modal').classList.contains('hidden')) {
           renderHeader();
           renderDayList();
         }
