@@ -1,0 +1,1855 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PlanBlock</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <style>
+    :root { color-scheme: light; }
+    *, *::before, *::after { border-radius: 0 !important; }
+    html, body {
+      min-height: 100%;
+      margin: 0;
+      padding: 0;
+      font-family: 'Noto Sans KR', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 15px;
+      background: #ffffff;
+      color: #171717;
+      return `<div data-task-card="${esc(t.id)}" class="${cardCls} px-2.5 py-2.5 cursor-pointer transition"><div class="flex items-center gap-2">${o.mode === 'later' ? '' : left}<div class="flex-1 min-w-0 flex flex-col justify-center"><div class="flex items-center gap-1.5 flex-wrap leading-tight"><span class="text-[13px] font-semibold leading-tight break-words min-w-0 ${o.doneRow ? 'line-through' : ''}">${esc(t.title)}</span>${o.tag ? `<span class="px-1.5 py-0.5 text-[10px] font-semibold leading-none ${o.focus ? 'bg-white text-neutral-900' : 'bg-neutral-300 text-neutral-800'}">${o.tag}</span>` : ''}${o.overlap ? `<span class="px-1.5 py-0.5 text-[10px] font-semibold leading-none ${o.focus ? 'bg-white/20 text-white' : 'bg-neutral-300 text-neutral-900'}">겹침</span>` : ''}${r ? `<button type="button" data-action="open-routine" data-id="${esc(t.id)}" class="inline-flex items-center justify-center h-[18px] min-w-[34px] px-1.5 ${rBadge} text-[10px] font-bold leading-none">루틴</button>` : ''}${t.thinking ? `<button type="button" data-action="open-vs" data-id="${esc(t.id)}" class="inline-flex items-center justify-center h-[18px] min-w-[34px] px-1.5 bg-amber-300 text-neutral-950 text-[10px] font-bold leading-none">VS</button>` : ''}</div><div class="mt-0.5 flex items-center justify-between gap-1.5 leading-tight"><span class="text-[11px] leading-tight ${o.doneRow ? 'text-neutral-600' : (o.focus ? 'text-neutral-300' : 'text-neutral-600')} tabular-nums truncate">${range}</span>${orderAct}</div></div><div class="flex items-center gap-0.5 shrink-0">${moveBtn}<button type="button" data-action="toggle-done" data-id="${esc(t.id)}" aria-label="${o.doneRow ? '완료 취소' : '완료 표시'}" class="w-7 h-7 -mr-1 flex items-center justify-center shrink-0"><span class="pointer-events-none w-4 h-4 border ${chkCls} flex items-center justify-center text-[10px] font-bold">✓</span></button></div></div></div>`;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .thin-scroll::-webkit-scrollbar { width: 4px; height: 4px; }
+    .thin-scroll::-webkit-scrollbar-track { background: transparent; }
+    .thin-scroll::-webkit-scrollbar-thumb { background: #a3a3a3; }
+    .btn {
+      height: 28px;
+      padding: 0 8px;
+      border: 1px solid #d4d4d4;
+      background: #ffffff;
+      color: #262626;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      user-select: none;
+      transition: background-color 0.15s ease;
+      cursor: pointer;
+    }
+    .btn:hover:not(:disabled) { background: #e5e5e5; }
+    .btn:disabled { opacity: 0.4; cursor: default; }
+    .btn-dark { background: #171717; color: #ffffff; border-color: #171717; }
+    .btn-dark:hover:not(:disabled) { background: #404040; }
+    .btn-blue { background: #2563eb; color: #ffffff; border-color: #2563eb; }
+    .inp {
+      width: 100%;
+      padding: 6px 8px;
+      border: 1px solid #a3a3a3;
+      background: #ffffff;
+      font-size: 12px;
+      color: #171717;
+      outline: none;
+    }
+    .inp:focus { border-color: #171717; }
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: rgba(0, 0, 0, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+    }
+    .modal-box {
+      width: 100%;
+      max-width: 28rem;
+      max-height: 92vh;
+      background: #ffffff;
+      border: 1px solid #a3a3a3;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      animation: fadeIn 0.14s ease-out;
+    }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translate(-50%, 6px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+    .toast-in { animation: toastIn 0.16s ease-out; }
+  </style>
+</head>
+<body class="bg-white text-neutral-900">
+  <div id="app" class="max-w-md mx-auto min-h-screen flex flex-col bg-white sm:border-x sm:border-neutral-400">
+    <!-- 상단 헤더 -->
+    <header class="sticky top-0 z-20 bg-white border-b border-neutral-400 px-3 py-2 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-1 min-w-0">
+        <button id="btn-prev-day" type="button" aria-label="이전 날짜" class="w-6 h-6 p-0 border border-neutral-300 bg-white hover:bg-neutral-200 text-neutral-900 flex items-center justify-center shrink-0 select-none transition">
+          <svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"><path d="M10 3.5L5.5 8 10 12.5"/></svg>
+        </button>
+        <div class="flex items-center gap-2 min-w-0 px-1">
+          <span id="day-badge" class="w-6 h-6 bg-neutral-900 text-white text-xs font-bold flex items-center justify-center tabular-nums shrink-0"></span>
+          <span id="date-label" class="text-[13px] font-bold text-neutral-900 whitespace-nowrap leading-none"></span>
+        </div>
+        <button id="btn-next-day" type="button" aria-label="다음 날짜" class="w-6 h-6 p-0 border border-neutral-300 bg-white hover:bg-neutral-200 text-neutral-900 flex items-center justify-center shrink-0 select-none transition">
+          <svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"><path d="M6 3.5L10.5 8 6 12.5"/></svg>
+        </button>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btn-go-today" type="button" class="btn hidden">오늘</button>
+        <button id="btn-open-settings" type="button" class="btn">설정</button>
+      </div>
+    </header>
+
+    <!-- 상단 입력창 -->
+    <section id="composer" class="px-3 py-2.5 border-b border-neutral-400 bg-neutral-100 space-y-2">
+      <div class="flex items-start gap-1.5">
+        <textarea id="dump-input" rows="1" placeholder="예) 7시 기상, 9시 아침, 1시 점심, 3시 헬스" class="inp flex-1 min-h-[36px] max-h-24 text-[13px] resize-none leading-snug placeholder:text-neutral-500"></textarea>
+        <button id="btn-add" type="button" class="btn btn-dark h-[36px] px-3 text-xs shrink-0">AI 추천</button>
+      </div>
+      <div id="composer-actions" class="hidden flex items-center justify-between gap-1.5">
+        <button id="btn-toggle-tray" type="button" class="text-[11px] font-medium text-neutral-700 hover:text-neutral-900 tabular-nums select-none">10분 · 오늘 ▾</button>
+        <button id="btn-split" type="button" class="btn border-neutral-500 text-neutral-900">AI로 쪼개기</button>
+      </div>
+      <div id="input-tray" class="hidden pt-1.5 border-t border-neutral-300 space-y-1.5">
+        <div class="flex items-center justify-between gap-1.5">
+          <div class="flex items-center gap-1">
+            <button type="button" data-action="set-dur" data-dur="10" class="dur-btn btn tabular-nums">10분</button>
+            <button type="button" data-action="set-dur" data-dur="20" class="dur-btn btn tabular-nums">20분</button>
+            <button type="button" data-action="set-dur" data-dur="30" class="dur-btn btn tabular-nums">30분</button>
+            <button type="button" data-action="set-dur" data-dur="60" class="dur-btn btn tabular-nums">60분</button>
+          </div>
+          <button id="btn-toggle-target" type="button" class="btn">오늘</button>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="text-[11px] text-neutral-700">시작 시각</span>
+          <input id="input-time" type="time" aria-label="시작 시각" class="inp w-auto h-7 py-0 tabular-nums" />
+          <button id="btn-clear-time" type="button" class="hidden w-6 h-6 text-neutral-600 hover:text-neutral-900 text-sm">&times;</button>
+        </div>
+      </div>
+      <div id="rec-card" class="hidden border border-neutral-500 bg-white px-2.5 py-2 space-y-2"></div>
+    </section>
+
+    <!-- 메인 목록 -->
+    <main class="flex-1 px-3 py-3 space-y-4">
+      <section id="past-section" class="hidden space-y-1.5">
+        <button id="btn-toggle-past" type="button" class="w-full flex items-center justify-between text-xs font-semibold text-neutral-800 hover:text-neutral-900 py-0.5">
+          <span><span id="past-arrow" class="inline-block w-3 text-neutral-600">▸</span> 지난 미완료 <span id="past-count" class="font-medium text-neutral-600 tabular-nums">0</span></span>
+          <span class="text-[11px] font-normal text-neutral-600">이전 날짜</span>
+        </button>
+        <div id="past-list" class="hidden space-y-0"></div>
+      </section>
+
+      <section class="space-y-0">
+        <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-neutral-400">
+          <div class="flex items-center gap-2 min-w-0">
+            <h1 id="day-heading" class="text-xs font-semibold text-neutral-900 shrink-0">오늘 할 일 <span id="day-count" class="font-medium text-neutral-600 tabular-nums">0</span></h1>
+            <span id="day-total" class="text-[11px] font-medium text-neutral-600 tabular-nums shrink-0"></span>
+          </div>
+          <span id="day-now" class="text-[11px] font-semibold text-neutral-900 tabular-nums shrink-0"></span>
+        </div>
+        <div id="day-list" class="space-y-0"></div>
+        <div id="done-routines-wrap" class="hidden pt-1 space-y-0"></div>
+      </section>
+
+      <section class="pt-2.5 space-y-0">
+        <button id="btn-toggle-later" type="button" class="w-full flex items-center justify-between text-xs font-semibold text-neutral-800 hover:text-neutral-900 pb-1.5 border-b border-neutral-400">
+          <span><span id="later-arrow" class="inline-block w-3 text-neutral-600">▾</span> 나중 할 일 <span id="later-count" class="font-medium text-neutral-600 tabular-nums">0</span></span>
+          <span class="text-[11px] font-normal text-neutral-600">날짜 없음</span>
+        </button>
+        <div id="later-list" class="space-y-0"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 모달 1: 편집 / 설정 -->
+  <div id="editor-modal" class="hidden modal-bg">
+    <div class="modal-box">
+      <div class="shrink-0 px-4 py-2.5 border-b border-neutral-400 flex items-center justify-between gap-2">
+        <h2 id="editor-title" class="text-sm font-bold truncate">편집</h2>
+        <button type="button" data-action="close-editor" aria-label="닫기" class="w-7 h-7 hover:bg-neutral-200 text-neutral-700 text-lg leading-none">&times;</button>
+      </div>
+      <div id="editor-body" class="flex-1 overflow-y-auto thin-scroll p-3.5 space-y-3"></div>
+      <div id="editor-footer" class="shrink-0 px-4 py-2.5 border-t border-neutral-400 bg-neutral-100 flex items-center justify-between gap-2"></div>
+    </div>
+  </div>
+
+  <!-- 모달 2: VS 결정 -->
+  <div id="vs-modal" class="hidden modal-bg">
+    <div class="modal-box">
+      <div class="shrink-0 px-4 py-2.5 bg-amber-300 border-b border-amber-500 flex items-center justify-between gap-2">
+        <h2 class="text-sm font-bold text-neutral-950">VS 비교해서 고르기</h2>
+        <button type="button" data-action="close-vs" aria-label="닫기" class="w-7 h-7 hover:bg-amber-200 text-neutral-950 text-lg leading-none">&times;</button>
+      </div>
+      <div class="shrink-0 px-3 py-2 border-b border-neutral-300 bg-neutral-100 flex items-center justify-between gap-2">
+        <div id="vs-tabs" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-1 min-w-0"></div>
+        <div class="flex items-center gap-1 shrink-0">
+          <button type="button" data-action="vs-new" class="btn btn-dark">+ 새 고민</button>
+          <button type="button" data-action="vs-delete" id="btn-vs-delete" class="btn">삭제</button>
+        </div>
+      </div>
+      <div id="vs-body" class="flex-1 overflow-y-auto thin-scroll p-3.5 space-y-3"></div>
+      <div id="vs-footer" class="shrink-0 px-3.5 py-2.5 border-t border-neutral-300 bg-neutral-100 space-y-2"></div>
+    </div>
+  </div>
+
+  <!-- 모달 3: 루틴 7일 신호등 -->
+  <div id="routine-modal" class="hidden modal-bg">
+    <div class="modal-box">
+      <div class="shrink-0 px-4 py-2.5 bg-blue-100 border-b border-blue-300 flex items-center justify-between gap-2">
+        <h2 class="text-sm font-bold text-blue-950">루틴 7일 신호등</h2>
+        <button type="button" data-action="close-routine" aria-label="닫기" class="w-7 h-7 hover:bg-blue-200 text-blue-950 text-lg leading-none">&times;</button>
+      </div>
+      <div id="routine-body" class="flex-1 overflow-y-auto thin-scroll p-3.5 space-y-3.5"></div>
+      <div id="routine-footer" class="shrink-0 px-3.5 py-2.5 border-t border-neutral-300 bg-neutral-100 flex items-center justify-between gap-2"></div>
+    </div>
+  </div>
+
+  <!-- 하단 토스트 -->
+  <div id="toast" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-50 max-w-[92vw]">
+    <div class="toast-in flex items-center gap-3 px-3.5 py-2 bg-neutral-900 text-white text-xs font-medium border border-neutral-800">
+      <span id="toast-msg" class="leading-snug"></span>
+      <button id="toast-undo" type="button" class="hidden px-2 py-0.5 bg-amber-300 text-neutral-950 font-bold whitespace-nowrap">되돌리기</button>
+    </div>
+  </div>
+  <input id="import-file-input" type="file" accept="application/json,.json" class="hidden" />
+
+  <script>
+  (function () {
+    'use strict';
+
+    /* ===== 상수 & 사전 ===== */
+    const STORAGE_KEY = 'planblock_v2_state';
+    const API_KEY_STORAGE = 'planblock_gemini_api_key';
+    const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+    const DAY_KO = ['일', '월', '화', '수', '목', '금', '토'];
+    const MON_FIRST = [1, 2, 3, 4, 5, 6, 0];
+    const FREQS = ['daily', 'weekdays', 'weekends', 'custom'];
+    const PROFILE_MAX = 1000;
+    const $ = (id) => document.getElementById(id);
+
+    const DAY_MODES = [
+      { id: 'weekday', label: '평일', hint: '기상·식사 + 업무·운동·독서·휴식 풀코스' },
+      { id: 'holiday', label: '휴일', hint: '늦잠·브런치·저녁 + 산책·카페·영화 풀코스' },
+      { id: 'travel',  label: '여행', hint: '조식·명소·맛집·카페·산책·휴식 풀코스' },
+      { id: 'rest',    label: '방전·쉬기', hint: '느긋한 기상·편한 식사·낮잠·회복 풀코스' }
+    ];
+
+    const PRESETS = [
+      { id: 'worker',    label: '직장인', text: '직장인, 평일 저녁 여유, 미루는 편, 취미는 산책·독서' },
+      { id: 'homemaker', label: '주부',   text: '주부, 집안일·가족 돌봄 병행, 틈틈이 10~20분 가능' },
+      { id: 'founder',   label: '사업가', text: '사업가, 일정 유동적·결정할 일 많음, 틈새 운동 필요' },
+      { id: 'pro',       label: '전문직', text: '전문직, 집중 업무로 피로 누적, 짧은 휴식·체력 관리' },
+      { id: 'student',   label: '학생',   text: '학생, 공부·과제 병행, 집중력 관리·가벼운 산책' }
+    ];
+
+    const GAP_FILLS = {
+      morning:   ['물 한 잔 & 5분 환기하기', '어깨 스트레칭 & 눈 5분 휴식'],
+      midday:    ['점심 소화 겸 15분 걷기', '물 한 잔 & 10분 짧은 휴식'],
+      afternoon: ['커피·차 한 잔 & 머리 식히기', '자리 5분 정리 & 스트레칭'],
+      evening:   ['가벼운 15분 밤바람 산책', '샤워 전 10분 몸 풀기'],
+      night:     ['내일 할 일 1줄 메모 & 정리', '조명 낮추고 15분 폰 멀리 두기']
+    };
+
+    const FULL_POOLS = {
+      weekday: [
+        [450, 20, 'wake', ['기상 & 물 한 잔·스트레칭', '기상 & 창문 열고 몸 풀기']],
+        [490, 20, 'meal', ['아침: 토스트 & 커피', '아침: 요거트·과일 간단 식사']],
+        [600, 60, 'act',  ['오전 핵심 할 일 집중 타임', '중요한 일 1가지 먼저 해치우기']],
+        [735, 50, 'meal', ['점심: 든든한 도시락·백반', '점심: 샐러드·샌드위치 가볍게']],
+        [800, 20, 'gap',  ['점심 후 15분 바깥 산책', '커피 한 잔 & 15분 휴식']],
+        [900, 50, 'act',  ['오후 할 일·잔업 마무리', '미뤄둔 연락·잡무 처리']],
+        [1110, 50, 'meal',['저녁: 따뜻한 집밥 챙겨 먹기', '저녁: 편하게 외식·밀키트']],
+        [1200, 40, 'gap', ['동네 30분 걷기·운동', '좋아하는 책 30분 읽기', '영화·드라마 보며 쉬기']],
+        [1320, 20, 'sleep',['내일 할 일 1줄 메모 & 취침 준비', '샤워 후 폰 멀리 두기']]
+      ],
+      holiday: [
+        [570, 20, 'wake', ['느긋하게 기상 & 물 한 잔', '늦잠 후 기상·환기하기']],
+        [630, 50, 'meal', ['늦은 브런치: 토스트·커피', '늦은 브런치: 동네 카페 외식']],
+        [750, 60, 'act',  ['도서관·서점 가서 책 읽기', '공원 따라 1시간 여유 산책']],
+        [870, 40, 'gap',  ['카페에서 디저트·휴식', '집에서 낮잠 30분 충전']],
+        [960, 90, 'act',  ['보고 싶던 영화 한 편 보기', '좋아하는 취미 활동 몰입']],
+        [1110, 60, 'meal',['저녁: 고기 굽기·홈파티', '저녁: 동네 맛집 외식']],
+        [1230, 40, 'gap', ['밤바람 쐬며 소화 산책', '차 한 잔 & 가벼운 스트레칭']],
+        [1320, 20, 'sleep',['따뜻한 샤워 & 하루 마무리']]
+      ],
+      travel: [
+        [510, 30, 'wake', ['기상 & 여행 외출 준비']],
+        [555, 45, 'meal', ['아침: 조식·로컬 베이커리', '아침: 현지 카페 브런치']],
+        [630, 90, 'act',  ['대표 명소·골목 천천히 관광', '현지 시장·전시 둘러보기']],
+        [750, 60, 'meal', ['점심: 현지 대표 맛집 탐방', '점심: 지역 특산물 즐기기']],
+        [840, 45, 'gap',  ['뷰 좋은 카페서 휴식·사진 정리']],
+        [930, 90, 'act',  ['현지 체험·액티비티 즐기기', '공원·바다 따라 느긋하게 걷기']],
+        [1110, 70, 'meal',['저녁: 현지 맛집 만찬', '저녁: 야시장·로컬 식당 외식']],
+        [1215, 45, 'gap', ['야경 산책 & 숙소 복귀 휴식']]
+      ],
+      rest: [
+        [570, 20, 'wake', ['늦잠 후 천천히 기상·환기']],
+        [630, 40, 'meal', ['아점: 따뜻한 죽·배달 브런치', '아점: 계란밥·토스트 간단히']],
+        [720, 60, 'gap',  ['이불 속 푹 쉬기·낮잠 충전', '음악 틀어 두고 멍 때리기']],
+        [870, 40, 'gap',  ['동네 20분 천천히 산책', '차 마시며 책 10쪽만 읽기']],
+        [960, 80, 'act',  ['마음 편한 영화·예능 보기', '폼롤러·스트레칭으로 몸 풀기']],
+        [1110, 50, 'meal',['저녁: 좋아하는 메뉴 배달', '저녁: 따뜻한 국물 한 끼']],
+        [1230, 40, 'sleep',['따뜻한 샤워 후 일찍 눕기']]
+      ]
+    };
+
+    const SPLIT_TOPICS = [
+      [['이사','부동산','계약'], ['포장이사 견적 2곳 전화|20', '안 쓰는 짐 1봉지 비우기|20', '박스·테이프 주문|10', '전입신고·주소 변경 체크|10']],
+      [['학교','어린이집','학원','돌봄','아이'], ['핵심 조건 3가지 메모|10', '후보 2곳 장단점 비교|20|1', '상담 전화 1곳|10']],
+      [['청소','정리','빨래','설거지','쓰레기'], ['보이는 쓰레기 1봉지 비우기|10', '식탁·싱크대 위 치우기|10', '책상 한 구역만 정리|20']],
+      [['운동','건강','산책','병원','치과'], ['물 한 잔 & 스트레칭|10', '집 앞 10분 걷기|10', '병원·검진 예약 전화|10']],
+      [['업무','보고서','회의','이직','마감'], ['끝낼 핵심 1줄 적기|10', '목차 3줄 초안 잡기|20', '첫 문단 타이머 켜고 쓰기|20']],
+      [['공부','영어','독서','시험','책'], ['책·강의 첫 10쪽 펼치기|20', '핵심 내용 1줄 메모|10']],
+      [['돈','정산','가계부','세금','구독'], ['이번 주 지출 내역 훑기|10', '안 쓰는 구독 1개 확인|10']],
+      [['장보기','쇼핑','주문','반품','마트'], ['꼭 살 것 3개 메모|10', '가격·배송 2곳 비교|10|1']],
+      [['여행','숙소','예약','휴가'], ['날짜·예산 한 줄 메모|10', '숙소 후보 2곳 비교|20|1', '준비물 5개 적기|10']]
+    ];
+
+    const REC_POOL = [
+      [['직장','업무','전문직'], '내일 가장 중요한 일 1줄 메모', 10, '내일 아침 시작 부담 줄이기'],
+      [['운동','건강','산책'], '동네 15분 가볍게 산책하기', 20, '기분 전환과 체력 회복'],
+      [['독서','책','공부','학생'], '관심 있는 책·자료 15분 읽기', 20, '부담 없는 하루 작은 집중'],
+      [['주부','아이','가족'], '다음 주 가족·집안 일정 확인', 10, '놓치기 쉬운 일정 점검'],
+      [['정리','청소','미루'], '보이는 쓰레기 1봉지 비우기', 10, '가장 작은 시작으로 탄력'],
+      [['돈','사업','재테크'], '이번 주 지출·정산 5분 훑기', 10, '중요한 숫자 가볍게 점검'],
+      [['휴식','피곤','수면'], '물 한 잔 마시고 10분 폰 끄기', 10, '과부하된 머리 잠시 식히기'],
+      [['연락','친구','모임'], '미뤄둔 1명에게 안부 톡 보내기', 10, '마음에 걸린 일 가볍게 털기'],
+      [[], '책상·식탁 1구역만 10분 치우기', 10, '시야 정리로 집중력 올리기']
+    ];
+
+    /* ===== 유틸리티 ===== */
+    const uid = () => 'id_' + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
+    const esc = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+    const clamp = (v, lo, hi, fb) => { const n = parseInt(v, 10); return Number.isNaN(n) ? fb : Math.max(lo, Math.min(hi, n)); };
+    const normDur = (v, fb = 10) => { const n = Number(v); return (!Number.isFinite(n) || n <= 0) ? fb : Math.max(5, Math.min(240, Math.round(n))); };
+    const normStartMin = (v) => { if (v === null || v === undefined || v === '') return null; const n = Number(v); return (Number.isFinite(n) && n >= 0 && n < 1440) ? Math.round(n) : null; };
+    const isValidDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+    const fmtYMD = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const getToday = () => fmtYMD(new Date());
+    const parseDate = (s) => { const [y, m, d] = String(s || getToday()).split('-').map(Number); return new Date(y, (m || 1) - 1, d || 1, 12, 0, 0); };
+    const shiftDate = (s, delta) => { const d = parseDate(s); d.setDate(d.getDate() + delta); return fmtYMD(d); };
+    const getDefaultMode = (s) => { const w = parseDate(s).getDay(); return (w === 0 || w === 6) ? 'holiday' : 'weekday'; };
+    const getNowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+    const minToHHMM = (m) => { const n = ((Math.round(m) % 1440) + 1440) % 1440; return `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`; };
+    const hhmmToMin = (s) => { if (!s || !/^\d{1,2}:\d{2}$/.test(s)) return null; const [h, m] = s.split(':').map(Number); return (h >= 0 && h <= 23 && m >= 0 && m <= 59) ? h * 60 + m : null; };
+    const fmt12 = (m) => { const n = ((Math.round(m) % 1440) + 1440) % 1440, h = Math.floor(n / 60); return { p: h < 12 ? '오전' : '오후', t: `${h % 12 || 12}:${String(n % 60).padStart(2, '0')}` }; };
+    const fmtAmPm = (m, base = null) => { const x = fmt12(m); return `${base !== null && m >= 1440 ? '익일 ' : ''}${x.p} ${x.t}`; };
+    const fmtNowClock = () => { const d = new Date(), h = d.getHours(); return `${h < 12 ? '오전' : '오후'} ${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`; };
+    const fmtDur = (m) => { const v = normDur(m, 10), h = Math.floor(v / 60), r = v % 60; return h === 0 ? `${r}분` : (r === 0 ? `${h}시간` : `${h}시간 ${r}분`); };
+    const fmtShortDate = (s) => {
+      if (!s) return '나중';
+      const t = getToday();
+      if (s === t) return '오늘';
+      if (s === shiftDate(t, -1)) return '어제';
+      if (s === shiftDate(t, 1)) return '내일';
+      const d = parseDate(s);
+      return `${d.getMonth() + 1}/${d.getDate()}(${DAY_KO[d.getDay()]})`;
+    };
+    const fmtDateHeader = (s) => {
+      const d = parseDate(s);
+      return { dayNum: d.getDate(), label: `${d.getMonth() + 1}월 ${DAY_KO[d.getDay()]}요일` };
+    };
+
+    /* ===== 한국어 시각·소요시간·자유 일과 파서 ===== */
+    const detectThinking = (s) => /(결정|고민|선택|비교|뭐할지|어느|어디|vs)/i.test(String(s || ''));
+    const cleanParens = (s) => String(s || '').replace(/\(\s*\)|\[\s*\]/g, ' ').replace(/\s{2,}/g, ' ').trim();
+
+    function stripTimeKeepMeal(full, matched, pWord) {
+      const idx = full.indexOf(matched);
+      if (idx < 0) return full;
+      const before = full.slice(0, idx), after = full.slice(idx + matched.length);
+      const rest = (before + ' ' + after).replace(/\s{2,}/g, ' ').trim();
+      if (!pWord || !/^(아침|점심|저녁|새벽|밤|낮)$/.test(pWord)) return rest;
+      const aTrim = after.trimStart();
+      if (aTrim.startsWith(pWord) || before.trimEnd().endsWith(pWord) || (pWord === '아침' && /(기상|일어나)/.test(rest))) return rest;
+      if (/^[(\[]/.test(aTrim)) return (before + ' ' + pWord + aTrim).replace(/\s{2,}/g, ' ').trim();
+      if (!rest) return pWord;
+      return !rest.includes(pWord) ? (before + ' ' + pWord + ' ' + after).replace(/\s{2,}/g, ' ').trim() : rest;
+    }
+
+    function inferHour24(hRaw, period, chunk, prevMin) {
+      let h = Number(hRaw);
+      if (h === 24) return 24;
+      if (!Number.isFinite(h) || h < 0 || h > 23) return null;
+      if (h <= 12) {
+        if (/(오후|저녁)/.test(period) && h >= 1 && h < 12) h += 12;
+        else if (period === '밤') { if (h >= 7 && h < 12) h += 12; else if (h === 12) h = 0; }
+        else if (/(오전|새벽)/.test(period) && h === 12) h = 0;
+        else if (period === '점심' && h >= 1 && h <= 5) h += 12;
+        else if (!period) {
+          if (h >= 1 && h <= 6 && !/(기상|새벽|아침|조식|일어나)/.test(chunk)) h += 12;
+          else if (h >= 9 && h <= 11 && /(밤|취침|자기\s*전|잠들|수면)/.test(chunk)) h += 12;
+          else if (h >= 7 && h <= 10 && !/(기상|아침|출근|등원|등교)/.test(chunk) && (/(퇴근|저녁|헬스|회식|야식|마감|과제|취침)/.test(chunk) || (prevMin !== null && prevMin >= 720))) h += 12;
+        }
+      }
+      return h;
+    }
+
+    function parseClockToken(tok, ctxChunk, prevMin) {
+      const s = String(tok || '').trim();
+      const lateSleep = ((prevMin !== null && prevMin >= 720) || /(밤|취침|잠들|수면|자기\s*전)/.test(ctxChunk)) && /(취침|잠들|수면|자기\s*전|마무리)/.test(ctxChunk);
+      if (s === '정오') return 720;
+      if (s === '자정') return lateSleep ? 1430 : 0;
+      const mc = s.match(/(?:(오전|오후|새벽|아침|점심|저녁|밤|낮)\s*)?(\d{1,2})\s*:\s*(\d{2})/);
+      if (mc) {
+        const h = inferHour24(mc[2], mc[1] || '', ctxChunk, prevMin), m = Number(mc[3]);
+        if (h === 24 && m === 0) return 1430;
+        if (h !== null && h <= 23 && m >= 0 && m <= 59) return ((h === 0 || h === 12) && m === 0 && lateSleep) ? 1430 : h * 60 + m;
+      }
+      const mk = s.match(/(?:(오전|오후|새벽|아침|점심|저녁|밤|낮)\s*)?(\d{1,2})\s*시(?!간)(?:\s*(반|(\d{1,2})\s*분(?!간)))?/);
+      if (mk) {
+        const h = inferHour24(mk[2], mk[1] || '', ctxChunk, prevMin);
+        const m = mk[3] === '반' ? 30 : (mk[4] ? Number(mk[4]) : 0);
+        if (h === 24 && m === 0) return 1430;
+        if (h !== null && h <= 23 && m >= 0 && m <= 59) return ((h === 0 || h === 12) && m === 0 && lateSleep) ? 1430 : h * 60 + m;
+      }
+      return null;
+    }
+
+    function parseStartTimeKo(raw) {
+      let text = String(raw || '').trim(), startMin = null;
+      const m = text.match(/(?:^|\s)(오전|오후|새벽|아침|점심|저녁|밤|낮)?\s*(\d{1,2}:\d{2}|\d{1,2}\s*시(?!간)(?:\s*(?:반|\d{1,2}\s*분(?!간)))?)(?:에|에서|부터|까지)?(?=$|[\s,(\[~\-–—])/);
+      if (m) {
+        const p = parseClockToken(m[0], text, null);
+        if (p !== null) { startMin = p; text = cleanParens(stripTimeKeepMeal(text, m[0], m[1] || '')); }
+      }
+      return { title: text || String(raw || '').trim(), startMin };
+    }
+
+    function parseDurationKo(raw, fb) {
+      let text = String(raw || '').trim(), mins = null;
+      const rules = [
+        [/(\d+)\s*시간\s*(\d+)\s*분(?:동안|간)?/, (m) => Number(m[1]) * 60 + Number(m[2])],
+        [/(\d+)\s*시간\s*반(?:동안|간)?/, (m) => Number(m[1]) * 60 + 30],
+        [/(\d+)\s*시간(?:동안|간)?/, (m) => Number(m[1]) * 60],
+        [/(\d+)\s*분(?:동안|간)?/, (m) => Number(m[1])]
+      ];
+      for (const [re, calc] of rules) {
+        const mm = text.match(re);
+        if (mm) { mins = calc(mm); text = text.replace(mm[0], ' '); break; }
+      }
+      return { title: cleanParens(text) || String(raw || '').trim(), durationMin: mins ? normDur(mins, fb) : normDur(fb, 10) };
+    }
+
+    function splitTopComma(line) {
+      const out = []; let buf = '', dp = 0, db = 0, q = null;
+      for (let i = 0; i < line.length; i++) {
+        const c = line[i];
+        if ((c === '"' || c === "'") && line[i - 1] !== '\\') q = q === c ? null : (q || c);
+        else if (!q) { if (c === '(') dp++; else if (c === ')' && dp) dp--; else if (c === '[') db++; else if (c === ']' && db) db--; }
+        if (c === ',' && !q && !dp && !db) { if (buf.trim()) out.push(buf.trim()); buf = ''; } else buf += c;
+      }
+      if (buf.trim()) out.push(buf.trim());
+      return out;
+    }
+
+    function splitNoNumSlash(text) {
+      const out = []; let buf = '';
+      for (let i = 0; i < text.length; i++) {
+        if (text[i] === '/' && !(i > 0 && /\d/.test(text[i - 1]) && i + 1 < text.length && /\d/.test(text[i + 1]))) {
+          if (buf.trim()) out.push(buf.trim()); buf = '';
+        } else buf += text[i];
+      }
+      if (buf.trim()) out.push(buf.trim());
+      return out;
+    }
+
+    function splitSegments(raw) {
+      const out = [];
+      for (const piece of String(raw || '').split(/\n+|;|→|->/)) {
+        const dots = []; let buf = '';
+        for (let i = 0; i < piece.length; i++) {
+          if (piece[i] === '.' && i + 1 < piece.length && /\s/.test(piece[i + 1]) && i > 0 && !/[\d.]/.test(piece[i - 1])) {
+            if (buf.trim()) dots.push(buf.trim()); buf = '';
+            while (i + 1 < piece.length && /\s/.test(piece[i + 1])) i++;
+          } else buf += piece[i];
+        }
+        if (buf.trim()) dots.push(buf.trim());
+        for (const dp of dots) for (const sp of splitNoNumSlash(dp)) {
+          const c = sp.replace(/^[-*•·]\s*/, '').trim();
+          if (c) out.push(c);
+        }
+      }
+      return out;
+    }
+
+    function splitByInlineClocks(seg) {
+      const s = String(seg || '');
+      const clkRe = /(?:\d{1,2}\s*(?:[~\-–—]|에서|부터)\s*\d{1,2}\s*시(?!간)(?:\s*(?:반|\d{1,2}\s*분(?!간)))?(?:\s*까지)?|\d{1,2}\s*:\s*\d{2}|\d{1,2}\s*시(?!간)(?:\s*(?:반|\d{1,2}\s*분(?!간)))?|정오|자정)/g;
+      const hits = [];
+      let m;
+      while ((m = clkRe.exec(s)) !== null) {
+        const idx = m.index;
+        if (idx > 0 && /[\dA-Za-z]/.test(s[idx - 1])) continue;
+        const before = s.slice(0, idx);
+        if (/(?:[~\-–—]|에서|부터)\s*(?:(?:오전|오후|새벽|아침|점심|저녁|밤|낮)\s*)?$/.test(before)) continue;
+        const dp = (before.match(/\(/g) || []).length - (before.match(/\)/g) || []).length;
+        const db = (before.match(/\[/g) || []).length - (before.match(/\]/g) || []).length;
+        if (dp > 0 || db > 0) continue;
+        hits.push([idx, idx + m[0].length]);
+      }
+      if (hits.length < 2) return [s];
+      const cuts = [0];
+      for (let k = 1; k < hits.length; k++) {
+        const prevEnd = hits[k - 1][1], curStart = hits[k][0];
+        const between = s.slice(prevEnd, curStart);
+        const pm = between.match(/(^|\s)(오전|오후|새벽|아침|점심|저녁|밤|낮)\s*$/);
+        let cut = curStart;
+        if (pm) {
+          const pw = pm[2], wPos = between.lastIndexOf(pw);
+          const beforeWord = between.slice(0, wPos).trim();
+          if (pw === '오전' || pw === '오후' || beforeWord.length > 0) cut = prevEnd + wPos;
+        }
+        cuts.push(cut);
+      }
+      const out = [];
+      for (let i = 0; i < cuts.length; i++) {
+        const piece = s.slice(cuts[i], i + 1 < cuts.length ? cuts[i + 1] : s.length).trim().replace(/,+$/, '').trim();
+        if (piece) out.push(piece);
+      }
+      return out.length ? out : [s];
+    }
+
+    const RE_JUNK_TITLE = /^(?:에|에서|서|부터|까지|동안|하고|하기|이나|또는|및|의|은|는|이|가|을|를|로|으로|와|과|도)$/;
+    const RE_CLK_START = /^(?:오전|오후|새벽|아침|점심|저녁|밤|낮)?\s*\d{1,2}\s*(?::\s*\d{2}|시(?!간))|^(?:정오|자정)/;
+    const RE_TOD_START = /^(?:기상|일어나|아침|아점|브런치|출근|등원|등교|오전|점심|식후|오후|하원|하교|퇴근|저녁|밤|자기\s*전|취침|잠들)/;
+    const RE_CLK_ANY = /(?:정오|자정|(?:오전|오후|새벽|아침|점심|저녁|밤|낮)?\s*\d{1,2}\s*(?::\s*\d{2}|시(?!간)))/;
+    const RE_ACT = /(기상|일어나|세수|양치|샤워|아침|아점|브런치|점심|저녁|식사|밥|출근|퇴근|등원|하원|헬스|운동|러닝|산책|요가|필라테스|수영|스트레칭|공부|독서|책\s*읽|회의|미팅|수업|강의|업무|작업|과제|청소|정리|빨래|설거지|약\s*먹|영양제|물\s*마시|취침|자기\s*전|낮잠|휴식|영화|쇼핑|장보|마트|병원|치과|은행|카페|학원|외출|약속|통화|연락|준비|사우나|교회|도서관|서점)/;
+    const RE_MAJOR = /(운동|헬스|러닝|산책|요가|필라테스|수영|공부|독서|청소|정리|업무|회의|미팅|수업|작업|과제|영화|낮잠|휴식|샤워|병원|치과|은행|마트|장보|카페|사우나|교회|도서관|서점)/;
+    const RE_BG = /(직장인|프리랜서|학생|주부|사업가|전문직|디자이너|개발자|회사원|자영업|성향|ADHD|야행성|아침형|집중이?\s*안|집중력|재택|미루는|미룸|평소엔|평소에|전환이\s*힘|피곤한\s*편|번아웃|여유|취미|관심|병행|유동적|선호|필요|못\s*함)/i;
+    const RE_TRAIT = /(집중이?\s*안|잘\s*됨|잘됨|안\s*됨|힘듦|힘듬|힘들|어려움|약함|부족|좋아함|좋아해|싫어함|선호|관심|위주|못\s*함|여유(?:\s|,|$)|편임|편이|편(?:\s|,|$)|성향|타입|병행|유동적|졸림|필요|원함|희망|목표)/;
+    const RE_FREE_CONNECTOR = /(?:갔다가|들렀다가|먹고\s*나서|끝나고|마치고|하고\s*나서|한\s*뒤에?|후에|다음에|그리고|그러고)\s+/;
+
+    function parseScheduleChunk(rawChunk, prevMin = null) {
+      const orig = String(rawChunk || '').replace(/^[-*•·]\s*/, '').replace(/^\d+\.\s+/, '').replace(/^(?:오늘은|오늘|내일은|내일)\s+/, '').trim();
+      if (!orig) return null;
+      let text = orig, startMin = null, rangeDur = null, hasClock = false;
+
+      // 1) 시간 범위 (9시~12시, 2시 에서 4시까지, 6시30분에서 8시까지)
+      const rTok = '(?:(?:오전|오후|새벽|아침|점심|저녁|밤|낮)\\s*)?(?:\\d{1,2}\\s*:\\s*\\d{2}|\\d{1,2}\\s*시(?!간)(?:\\s*(?:반|\\d{1,2}\\s*분(?!간)))?|정오|자정)';
+      const rm = text.match(new RegExp(`(${rTok})\\s*(?:[~\\-–—]|부터|에서)\\s*(${rTok})(?:에|까지)?`));
+      if (rm) {
+        const pm = rm[1].match(/^(오전|오후|새벽|아침|점심|저녁|밤|낮)/);
+        const s1 = parseClockToken(rm[1], orig, prevMin);
+        let s2 = parseClockToken(rm[2], orig, s1 !== null ? s1 : prevMin);
+        if (s1 !== null && s2 !== null) {
+          if (s2 <= s1 && s2 + 720 > s1 && s2 + 720 - s1 <= 480) s2 += 720;
+          if (s2 - s1 >= 5 && s2 - s1 <= 480) {
+            startMin = s1;
+            rangeDur = s2 - s1;
+            hasClock = true;
+            text = stripTimeKeepMeal(text, rm[0], pm ? pm[1] : '');
+          }
+        }
+      }
+
+      // 1-b) 축약 범위 (9-12시)
+      if (!hasClock) {
+        const srm = text.match(/(?:(오전|오후|새벽|아침|점심|저녁|밤|낮)\s*)?(\d{1,2})\s*[~\-–—]\s*(\d{1,2})\s*시(?!간)(?:\s*(반|(\d{1,2})\s*분(?!간)))?(?:에|까지)?/);
+        if (srm) {
+          const pw = srm[1] || '', s1 = inferHour24(srm[2], pw, orig, prevMin), s2h = inferHour24(srm[3], pw, orig, s1 !== null ? s1 * 60 : prevMin);
+          const s2m = srm[4] === '반' ? 30 : (srm[5] ? Number(srm[5]) : 0);
+          if (s1 !== null && s2h !== null && s2m >= 0 && s2m <= 59) {
+            const st = s1 * 60; let en = s2h * 60 + s2m;
+            if (en <= st && en + 720 > st && en + 720 - st <= 480) en += 720;
+            if (en - st >= 5 && en - st <= 480) { startMin = st; rangeDur = en - st; hasClock = true; text = stripTimeKeepMeal(text, srm[0], pw); }
+          }
+        }
+      }
+
+      // 2) 단일 시각
+      if (!hasClock) {
+        const re = /(?:(오전|오후|새벽|아침|점심|저녁|밤|낮)\s*)?(\d{1,2}\s*:\s*\d{2}|\d{1,2}\s*시(?!간)(?:\s*(?:반|\d{1,2}\s*분(?!간)))?)(?:에|에서|부터|까지)?|정오|자정/g;
+        let sm;
+        while ((sm = re.exec(text)) !== null) {
+          const p = parseClockToken(sm[0], orig, prevMin);
+          if (p !== null) { startMin = p; hasClock = true; text = stripTimeKeepMeal(text, sm[0], sm[1] || ''); break; }
+        }
+      }
+
+      // 3) 시간대 말투
+      if (startMin === null) {
+        const tod = [
+          [/자기\s*전|취침|잠들/, 1350], [/아점|브런치/, 630], [/새벽/, 330], [/기상|일어나/, 450],
+          [/아침/, 480], [/출근|등원|등교/, 540], [/오전/, 600], [/점심/, 750],
+          [/식후/, prevMin !== null ? Math.min(1380, prevMin + 50) : 800], [/오후/, 900],
+          [/하원|하교/, 960], [/퇴근/, 1110], [/저녁/, 1140], [/밤/, 1290]
+        ];
+        for (const [r, m] of tod) if (r.test(orig)) { startMin = m; break; }
+      }
+
+      let title = text
+        .replace(/^(?:에|에서|서|부터|까지|동안)\s+/g, '')
+        .replace(/\s+(?:에|에서|서|부터|까지|동안)$/g, '')
+        .replace(/^\s*[,:·\-–—]+\s*|\s*[,:·\-–—]+\s*$/g, '')
+        .replace(/(?:하고\s*싶어|해야\s*해|할\s*예정|할\s*거야|가야\s*함|가야\s*해)$/g, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+
+      let dur;
+      if (rangeDur !== null) {
+        dur = normDur(rangeDur, 30);
+      } else if (/\d+\s*(?:시간|분)/.test(title)) {
+        const dp = parseDurationKo(title, 30);
+        const wakeMerge = title.includes(',') && /(기상|일어나|세수)/.test(title);
+        dur = wakeMerge && dp.durationMin < 25 ? 25 : dp.durationMin;
+        if (!wakeMerge) title = dp.title || title;
+      } else {
+        dur = /(헬스|운동|러닝|수영|요가|필라테스|공부|작업|수업|업무|회의|청소|영화|병원|치과|사우나|과제)/.test(orig) ? 60
+          : (/(점심|저녁|브런치|아점|식사|밥|아침)/.test(orig) ? 45
+          : (/(취침|잠들|수면)/.test(orig) ? 10
+          : (/(약\s*먹|영양제|물\s*마시|스트레칭|환기|양치)/.test(orig) ? 15 : 30)));
+      }
+
+      title = cleanParens(title.replace(/^(?:에|에서|서|부터|까지|동안)\s*|\s*(?:에|에서|서|부터|까지|동안)$/g, '').replace(/^\s*[,:·\-–—]+\s*|\s*[,:·\-–—]+\s*$/g, '')) || '';
+      if (!title || RE_JUNK_TITLE.test(title)) return null;
+      return { title, raw: orig, startMin, durationMin: normDur(dur, 30), hasClock };
+    }
+
+    function splitFreeConnectors(seg) {
+      if (RE_CLK_ANY.test(seg) || seg.includes(',')) return [seg];
+      const byConn = seg.split(RE_FREE_CONNECTOR).map((x) => x.trim()).filter(Boolean);
+      if (byConn.length >= 2) return byConn;
+      return [seg];
+    }
+
+    function classifyProfileInput(text, isPreset = false, forceSchedule = false) {
+      const raw = String(text || '').trim();
+      if (!raw || isPreset) return { kind: 'background', bgText: raw, items: [] };
+      const bgParts = [], chunks = [];
+
+      for (const seg of splitSegments(raw)) {
+        const subSegs = splitByInlineClocks(seg).flatMap(splitFreeConnectors);
+        for (const sub of subSegs) {
+          const parts = splitTopComma(sub).flatMap(splitByInlineClocks), merged = [];
+          for (const p of parts) {
+            const cp = p.trim();
+            if (!cp || RE_JUNK_TITLE.test(cp)) continue;
+            const startsTime = RE_CLK_START.test(cp.replace(/^[-*•·\d]+[\.\)\]]\s*/, '')) || RE_TOD_START.test(cp.replace(/^[-*•·\d]+[\.\)\]]\s*/, ''));
+            const prev = merged.length ? merged[merged.length - 1] : '';
+            const prevWake = /(기상|일어나|아침|점심|저녁|브런치|세수|밥)/.test(prev) && !RE_MAJOR.test(prev);
+            const isMajorSep = RE_MAJOR.test(cp) && !RE_TRAIT.test(cp) && !prevWake;
+            if (!merged.length || startsTime || (/\d+\s*(?:시간|분)/.test(cp) && RE_MAJOR.test(cp) && prevWake) || (forceSchedule && RE_ACT.test(cp) && !RE_TRAIT.test(cp)) || (isMajorSep && !RE_BG.test(cp) && RE_MAJOR.test(prev))) {
+              merged.push(cp);
+            } else {
+              merged[merged.length - 1] += ', ' + cp;
+            }
+          }
+          for (const ch of merged) {
+            const hasClk = RE_CLK_ANY.test(ch), hasBg = RE_BG.test(ch), trait = RE_TRAIT.test(ch) && !hasClk, hasAct = RE_ACT.test(ch);
+            if (trait || (!hasClk && hasBg && !forceSchedule)) bgParts.push(ch);
+            else if (hasClk || (hasAct && (RE_TOD_START.test(ch) || RE_MAJOR.test(ch) || /\d+\s*(?:시간|분)/.test(ch) || forceSchedule))) chunks.push(ch);
+            else if (forceSchedule && ch.length >= 2 && !hasBg) chunks.push(ch);
+            else if (chunks.length && !hasBg) chunks[chunks.length - 1] += ', ' + ch;
+            else bgParts.push(ch);
+          }
+        }
+      }
+
+      const hasClk = chunks.some((c) => RE_CLK_ANY.test(c));
+      if (!forceSchedule && (chunks.length === 0 || (chunks.length === 1 && !hasClk))) {
+        return { kind: 'background', bgText: raw, items: [] };
+      }
+
+      let prevMin = null;
+      const items = [];
+      for (const ch of (chunks.length ? chunks : [raw])) {
+        const parsed = parseScheduleChunk(ch, prevMin);
+        if (!parsed) continue;
+        if (parsed.startMin === null) {
+          parsed.startMin = prevMin !== null ? Math.min(1395, prevMin + 75) : 570;
+        }
+        prevMin = parsed.startMin;
+        items.push(parsed);
+      }
+      return { kind: (bgParts.length || RE_BG.test(raw)) ? 'mixed' : 'schedule', bgText: bgParts.join(', '), items };
+    }
+
+    function quickSplitLocal(raw, fbDur) {
+      const text = String(raw || '').trim();
+      if (!text) return [];
+      const schedCheck = classifyProfileInput(text, false, false);
+      if (schedCheck.items.length >= 2) {
+        return schedCheck.items.map((it) => ({ title: it.title, durationMin: it.durationMin, startMin: it.startMin, thinking: detectThinking(it.title) }));
+      }
+      if (/[\n,;/]|(?:\s+그리고\s+)/.test(text)) {
+        let prev = null;
+        return text.split(/[\n;]|\s+그리고\s+/).flatMap(splitNoNumSlash).flatMap(splitTopComma).flatMap(splitByInlineClocks).map((p) => {
+          const parsed = parseScheduleChunk(p, prev);
+          if (!parsed) return null;
+          if (parsed.startMin !== null) prev = parsed.startMin;
+          return { title: parsed.title, durationMin: parsed.durationMin || normDur(fbDur, 10), startMin: parsed.startMin, thinking: detectThinking(parsed.title) };
+        }).filter(Boolean);
+      }
+      const matched = SPLIT_TOPICS.filter(([kws]) => kws.some((k) => text.includes(k)));
+      if (matched.length) {
+        const out = [], take = matched.length === 1 ? 4 : 2;
+        matched.slice(0, 3).forEach(([, steps]) => steps.slice(0, take).forEach((s) => {
+          const [title, dur, th] = s.split('|');
+          if (!out.some((o) => o.title === title)) out.push({ title, durationMin: Number(dur) || 10, startMin: null, thinking: th === '1' || detectThinking(title) });
+        }));
+        return out.slice(0, 5);
+      }
+      const base = text.replace(/(뭐부터|해야|할지|모르겠어|막막해|막막|어떻게|준비)/g, '').trim().slice(0, 14) || text.slice(0, 14);
+      return [
+        { title: `${base} 핵심 1줄 적기`, durationMin: 10, startMin: null, thinking: false },
+        { title: `${base} 첫 단계 고르기`, durationMin: 10, startMin: null, thinking: detectThinking(text) },
+        { title: `${base} 자료 1곳 찾아보기`, durationMin: 20, startMin: null, thinking: false }
+      ];
+    }
+
+    function suggestCriteria(t) {
+      t = String(t || '');
+      if (/학교|학원|유치원|어린이집/.test(t)) return [['통학 거리·안전', 5], ['돌봄·방과후', 4], ['분위기·적응', 4]];
+      if (/집|이사|월세|전세|동네/.test(t)) return [['비용·관리비', 5], ['출퇴근 거리', 4], ['소음·환경', 4]];
+      if (/이직|회사|직장|업무/.test(t)) return [['보상·안정성', 5], ['시간·거리 부담', 5], ['성장 가능성', 4]];
+      return [['시간·에너지 부담', 5], ['비용 효율', 4], ['만족도', 4]];
+    }
+
+    /* ===== 개인화 학습 엔진 ===== */
+    const HABIT_SENSITIVE = /(병원|치과|약국|은행|카드|계좌|보험|세금|주민|비밀번호|주소|아파트|\d{3,}|@|님(?:\s|$)|씨(?:\s|$))/;
+    const HABIT_WORDS = ['산책','러닝','운동','헬스','수영','요가','스트레칭','독서','도서관','공부','영어','정리','청소','빨래','브런치','토스트','도시락','샐러드','고기','요리','집밥','외식','배달','카페','커피','낮잠','휴식','샤워','영화','드라마','음악','취미','장보기','여행','업무','집중','회의'];
+
+    const emptyHabits = () => ({ keywords: {}, durations: {}, hours: {}, modes: {}, recentDone: [], recentRests: [], totalSignals: 0 });
+    function normHabits(r) {
+      const b = emptyHabits();
+      if (!r || typeof r !== 'object') return b;
+      Object.entries(r.keywords || {}).forEach(([k, v]) => { const n = Number(v); if (k && Number.isFinite(n)) b.keywords[k.slice(0, 12)] = Math.round(Math.max(-10, Math.min(20, n)) * 10) / 10; });
+      ['10','20','30','60'].forEach((k) => { const n = Number(r.durations?.[k]); if (n > 0) b.durations[k] = Math.round(n * 10) / 10; });
+      ['morning','afternoon','evening','night'].forEach((k) => { const n = Number(r.hours?.[k]); if (n > 0) b.hours[k] = Math.round(n * 10) / 10; });
+      ['weekday','holiday','travel','rest'].forEach((k) => { const n = Number(r.modes?.[k]); if (n > 0) b.modes[k] = Math.round(n); });
+      if (Array.isArray(r.recentDone)) b.recentDone = r.recentDone.filter((x) => x && x.k).slice(-15);
+      if (Array.isArray(r.recentRests)) b.recentRests = [...new Set(r.recentRests.filter(isValidDate))].slice(-14);
+      b.totalSignals = Number(r.totalSignals) > 0 ? Math.round(Number(r.totalSignals)) : 0;
+      return b;
+    }
+
+    function extractKws(t) {
+      const s = String(t || '').trim();
+      if (!s || HABIT_SENSITIVE.test(s)) return [];
+      return HABIT_WORDS.filter((w) => s.includes(w)).slice(0, 5);
+    }
+
+    function recordHabit(kind, p = {}) {
+      if (!state) return;
+      const st = state.habitStats || (state.habitStats = emptyHabits());
+      if (kind === 'day_mode') { if (p.mode) { st.modes[p.mode] = (st.modes[p.mode] || 0) + 1; st.totalSignals++; } return; }
+      if (kind === 'routine_rest') {
+        const d = isValidDate(p.date) ? p.date : getToday();
+        if (!st.recentRests.includes(d)) st.recentRests = [...st.recentRests, d].slice(-14);
+        st.totalSignals++; return;
+      }
+      const W = { input_add:[1,.5,.5], complete:[2,1.5,1.5], uncomplete:[-1.5,-1,-1], rec_accept:[2,1,0], rec_reject:[-1.5,0,0], day_accept:[1.5,1,1], day_reject:[-1.5,0,0] }[kind];
+      if (!W) return;
+      const kws = extractKws(p.title);
+      kws.forEach((k) => { st.keywords[k] = Math.round(Math.max(-10, Math.min(20, (st.keywords[k] || 0) + W[0])) * 10) / 10; });
+      const d = normDur(p.durationMin, 10), db = d <= 15 ? '10' : (d <= 25 ? '20' : (d <= 45 ? '30' : '60'));
+      if (W[1]) { const nv = Math.max(0, (st.durations[db] || 0) + W[1]); if (nv > 0) st.durations[db] = Math.round(nv * 10) / 10; else delete st.durations[db]; }
+      const sm = normStartMin(p.startMin), hb = sm === null ? null : (sm >= 300 && sm < 660 ? 'morning' : (sm < 1020 ? 'afternoon' : (sm < 1260 ? 'evening' : 'night')));
+      if (hb && W[2]) { const nv = Math.max(0, (st.hours[hb] || 0) + W[2]); if (nv > 0) st.hours[hb] = Math.round(nv * 10) / 10; else delete st.hours[hb]; }
+      if (kind === 'complete' && kws.length) st.recentDone = [...st.recentDone, { k: kws[0], m: db, b: hb, d: getToday() }].slice(-15);
+      if (kind !== 'uncomplete') st.totalSignals++;
+    }
+
+    function habitScore(title) {
+      const kws = extractKws(title), map = state?.habitStats?.keywords;
+      if (!kws.length || !map) return 0;
+      const vals = kws.filter((k) => k in map).map((k) => Number(map[k]) || 0);
+      if (!vals.length) return 0;
+      const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+      return Math.min(...vals) <= -2.5 ? Math.min(avg, Math.min(...vals)) : avg;
+    }
+
+    function habitPromptText() {
+      const st = state?.habitStats;
+      if (!st || st.totalSignals < 2) return '';
+      const liked = Object.entries(st.keywords).filter(([, v]) => v >= 1.5).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k]) => k);
+      const disliked = Object.entries(st.keywords).filter(([, v]) => v <= -1.5).sort((a, b) => a[1] - b[1]).slice(0, 5).map(([k]) => k);
+      const lines = [];
+      if (liked.length) lines.push(`- 선호: ${liked.join(', ')}`);
+      if (disliked.length) lines.push(`- 비선호(회피): ${disliked.join(', ')}`);
+      return lines.join('\n');
+    }
+
+    /* ===== 슬롯 배치 & 로컬 추천 ===== */
+    const getDayWindow = (mode) => ({ startMin: { weekday: 435, holiday: 540, travel: 480, rest: 540 }[mode] ?? 480, endMin: 1410 });
+
+    function findSlot(pref, dur, busy, minS, maxE, allowZeroBuf = false) {
+      const safe = normDur(dur, 20), latest = Math.max(minS, maxE - safe);
+      if (!allowZeroBuf && maxE - safe < minS) return null;
+      const hit = (s, b) => busy.some(([bs, be]) => s < be + b && s + safe + b > bs);
+      const p = Math.max(minS, Math.min(latest, Math.round(pref / 5) * 5));
+      const buf = allowZeroBuf ? 0 : 10;
+      if (!hit(p, buf)) return { startMin: p, shifted: false };
+      for (let d = 15; d <= 240; d += 15) {
+        if (p + d <= latest && !hit(p + d, buf)) return { startMin: p + d, shifted: true };
+        if (p - d >= minS && !hit(p - d, buf)) return { startMin: p - d, shifted: true };
+      }
+      for (let t = minS; t <= latest; t += 10) if (!hit(t, 0)) return { startMin: t, shifted: true };
+      return allowZeroBuf ? { startMin: p, shifted: true } : null;
+    }
+
+    function pickVaried(list, avoid, immediate) {
+      let pool = list.filter((c) => !avoid.has(c));
+      if (!pool.length) pool = list.filter((c) => !immediate.has(c));
+      if (!pool.length) pool = list;
+      const ok = pool.filter((c) => habitScore(c) > -2.5);
+      if (ok.length) pool = ok;
+      return pool[Math.floor(Math.random() * pool.length)];
+    }
+
+    function buildLocalFullPlan(mode, dateStr, incLater, avoid, imm) {
+      const { startMin, endMin } = getDayWindow(mode);
+      const busy = getBusyTimed(dateStr).map((t) => [t.startMin, t.startMin + normDur(t.durationMin, 10)]);
+      const av = new Set([...avoid, ...state.tasks.filter((t) => isRout(t) ? routOccurs(t, dateStr) : t.date === dateStr).map((t) => t.title.trim())]);
+      const im = new Set(imm);
+      const laterQ = (incLater && (mode === 'weekday' || mode === 'holiday'))
+        ? state.tasks.filter((t) => !isRout(t) && t.date === null && !t.done).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).slice(0, 2)
+        : [];
+      let li = 0; const res = [];
+      for (const [slot, dur, role, items] of (FULL_POOLS[mode] || FULL_POOLS.weekday)) {
+        let title, d = dur, laterId = null;
+        if (role === 'act' && li < laterQ.length) { const lt = laterQ[li++]; title = lt.title; d = normDur(lt.durationMin, dur); laterId = lt.id; }
+        else { title = pickVaried(items, av, im); av.add(title); }
+        const found = findSlot(slot + (role === 'wake' ? 0 : (Math.floor(Math.random() * 3) - 1) * 10), d, busy, startMin, endMin);
+        if (!found) continue;
+        busy.push([found.startMin, found.startMin + d]);
+        res.push({ id: uid(), checked: true, title, startMin: found.startMin, durationMin: d, laterId, fixed: false, source: 'ai_full', shifted: false });
+      }
+      return res.sort((a, b) => a.startMin - b.startMin);
+    }
+
+    function buildLocalSchedPlan(ctx, mode, dateStr, incLater, avoidFill, immFill) {
+      const win = getDayWindow(mode), activeTimed = getBusyTimed(dateStr);
+      const busy = activeTimed.map((t) => [t.startMin, t.startMin + normDur(t.durationMin, 10)]);
+      const normT = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();
+      const effS = Math.max(0, Math.min(win.startMin, ...(ctx.items.length ? ctx.items.map((x) => x.startMin) : [win.startMin])));
+      const effE = Math.min(1440, Math.max(win.endMin, ...(ctx.items.length ? ctx.items.map((x) => x.startMin + x.durationMin) : [win.endMin])));
+
+      const fixed = [];
+      for (const it of ctx.items.slice().sort((a, b) => a.startMin - b.startMin)) {
+        const dup = activeTimed.find((t) => normT(t.title) === normT(it.title) && Math.abs(t.startMin - it.startMin) <= 30);
+        if (dup) {
+          fixed.push({ id: uid(), checked: false, alreadyExists: true, title: it.title, startMin: dup.startMin, durationMin: normDur(dup.durationMin, it.durationMin), laterId: null, fixed: true, source: 'user_schedule', shifted: false });
+          continue;
+        }
+        const p = findSlot(it.startMin, it.durationMin, busy, effS, effE, true);
+        busy.push([p.startMin, p.startMin + it.durationMin]);
+        fixed.push({ id: uid(), checked: true, alreadyExists: false, title: it.title, startMin: p.startMin, durationMin: it.durationMin, laterId: null, fixed: true, source: 'user_schedule', shifted: p.shifted });
+      }
+
+      const merged = [];
+      for (const [s, e] of busy.slice().sort((a, b) => a[0] - b[0])) {
+        if (!merged.length || s > merged[merged.length - 1][1]) merged.push([s, e]);
+        else merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], e);
+      }
+      const gaps = []; let cur = effS;
+      for (const [s, e] of merged) { if (s - cur >= 90) gaps.push([cur, s]); cur = Math.max(cur, e); }
+      if (effE - cur >= 90) gaps.push([cur, effE]);
+
+      const av = new Set([...avoidFill, ...fixed.map((x) => x.title.trim())]), im = new Set(immFill);
+      const laterQ = (incLater && (mode === 'weekday' || mode === 'holiday'))
+        ? state.tasks.filter((t) => !isRout(t) && t.date === null && !t.done).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).slice(0, 4)
+        : [];
+      const usedLater = new Set(), fills = [];
+      for (const [gs, ge] of gaps.slice(0, 5)) {
+        const len = ge - gs, mid = Math.round((gs + len * 0.5) / 5) * 5;
+        let title, dur = len >= 150 ? 20 : 15, laterId = null;
+        const fit = usedLater.size < 2 ? laterQ.find((lt) => !usedLater.has(lt.id) && normDur(lt.durationMin, 20) + 20 <= len) : null;
+        if (fit) { usedLater.add(fit.id); title = fit.title; dur = normDur(fit.durationMin, 20); laterId = fit.id; }
+        else {
+          const pk = mid < 660 ? 'morning' : (mid < 840 ? 'midday' : (mid < 1080 ? 'afternoon' : (mid < 1260 ? 'evening' : 'night')));
+          title = pickVaried(GAP_FILLS[pk], av, im); av.add(title);
+        }
+        const f = findSlot(Math.max(gs + 10, mid - Math.floor(dur / 2)), dur, busy, gs, ge);
+        if (!f) continue;
+        busy.push([f.startMin, f.startMin + dur]);
+        fills.push({ id: uid(), checked: true, title, startMin: f.startMin, durationMin: dur, laterId, fixed: false, source: 'ai_fill', shifted: false });
+      }
+      return [...fixed, ...fills].sort((a, b) => a.startMin - b.startMin);
+    }
+
+    function pickLocalRec(profText, avoid) {
+      const av = new Set(avoid);
+      let pool = REC_POOL.filter(([, t]) => !av.has(t));
+      if (!pool.length) pool = REC_POOL;
+      const ranked = pool.map((x) => ({ x, sc: x[0].reduce((s, k) => s + (profText.includes(k) ? 3 : 0), 0) + Math.max(-4, Math.min(5, habitScore(x[1]))) + Math.random() * 1.5 })).sort((a, b) => b.sc - a.sc);
+      const [, title, durationMin, reason] = ranked[0].x;
+      return { title, durationMin, reason };
+    }
+
+    /* ===== Gemini API 연동 ===== */
+    let memKey = '', keyBlocked = false;
+    function getApiKey() { try { const k = (localStorage.getItem(API_KEY_STORAGE) || '').trim(); if (k) { memKey = k; return k; } } catch { keyBlocked = true; } return memKey; }
+    function setApiKey(k) { memKey = String(k || '').trim(); try { if (memKey) localStorage.setItem(API_KEY_STORAGE, memKey); else localStorage.removeItem(API_KEY_STORAGE); keyBlocked = false; return true; } catch { keyBlocked = true; return false; } }
+
+    async function callGemini(prompt) {
+      const key = getApiKey();
+      if (!key) return { ok: false, error: 'NO_KEY' };
+      let res;
+      try {
+        res = await fetch(GEMINI_ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json' } })
+        });
+      } catch { return { ok: false, error: '네트워크 오류' }; }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: (data?.error?.message || `HTTP ${res.status}`).slice(0, 60) };
+      const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!txt) return { ok: false, error: '빈 응답' };
+      try {
+        const clean = String(txt).trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+        return { ok: true, data: JSON.parse(clean) };
+      } catch { return { ok: false, error: '응답 형식 오류' }; }
+    }
+
+    /* ===== 상태 & 루틴 유틸 ===== */
+    let state = null, lastToday = getToday(), undoSnap = null, toastTimer = null, armedKey = null, armedBtn = null, armedTimer = null;
+    const ui = {
+      selectedDate: getToday(), targetLater: false, trayOpen: false, showPast: false, showLater: true, showDoneRout: false, isSplitting: false,
+      recOpen: false, recTab: 'day', recItem: null, recHistory: [], recLoading: false, recSeq: 0,
+      recEditProf: false, recSkipProf: false, recPreset: 'worker', setPreset: 'worker',
+      dayMode: getDefaultMode(getToday()), dayModeManual: false, dayIncLater: true,
+      dayPlan: null, dayPlanMeta: null, dayLoading: false, daySeq: 0, dayVer: 0, dayPrev: [], dayPrevFill: [],
+      editorMode: null, editId: null, editDur: 10, editFreq: 'daily', editDays: [1, 3, 5],
+      vsId: null, vsDur: 20, vsPlace: 'top', routId: null
+    };
+
+    const getPreset = (id) => PRESETS.find((p) => p.id === id) || PRESETS[0];
+    const getProfInfo = () => {
+      const own = String(state?.profile || '').trim();
+      if (own) return { text: own, isPreset: false };
+      if (state?.profilePresetId) return { text: getPreset(state.profilePresetId).text, isPreset: true };
+      return { text: '', isPreset: false };
+    };
+    const isRout = (t) => Boolean(t && t.routine && typeof t.routine === 'object');
+    const normRout = (r, fb) => {
+      if (!r || typeof r !== 'object') return null;
+      const freq = FREQS.includes(r.freq) ? r.freq : 'daily';
+      const days = Array.isArray(r.days) ? [...new Set(r.days.map(Number).filter((n) => n >= 0 && n <= 6))] : [];
+      const doneDates = {}, restDates = {};
+      Object.entries(r.doneDates || {}).forEach(([k, v]) => { if (isValidDate(k) && v) doneDates[k] = true; });
+      Object.entries(r.restDates || {}).forEach(([k, v]) => { if (isValidDate(k) && v && !doneDates[k]) restDates[k] = true; });
+      return { freq, days: freq === 'custom' ? (days.length ? days : [1, 3, 5]) : [], startDate: isValidDate(r.startDate) ? r.startDate : (isValidDate(fb) ? fb : getToday()), doneDates, restDates };
+    };
+    const routOccurs = (t, d) => {
+      if (!isRout(t) || !isValidDate(d) || (isValidDate(t.routine.startDate) && d < t.routine.startDate)) return false;
+      const w = parseDate(d).getDay(), f = t.routine.freq;
+      return f === 'daily' || (f === 'weekdays' && w >= 1 && w <= 5) || (f === 'weekends' && (w === 0 || w === 6)) || (f === 'custom' && (t.routine.days || []).includes(w));
+    };
+    const isDoneOn = (t, d) => isRout(t) ? Boolean(t.routine.doneDates?.[d]) : Boolean(t?.done);
+    const isRestOn = (t, d) => isRout(t) && Boolean(t.routine.restDates?.[d]);
+    const isActiveOn = (t, d) => isRout(t) ? (routOccurs(t, d) && !isDoneOn(t, d) && !isRestOn(t, d)) : (t.date === d && !t.done);
+    const getBusyTimed = (d) => state.tasks.filter((t) => isActiveOn(t, d) && normStartMin(t.startMin) !== null).sort((a, b) => a.startMin - b.startMin);
+    const fmtRoutLabel = (r) => r.freq === 'daily' ? '매일' : (r.freq === 'weekdays' ? '평일' : (r.freq === 'weekends' ? '주말' : ((r.days || []).slice().sort((a, b) => MON_FIRST.indexOf(a) - MON_FIRST.indexOf(b)).map((d) => DAY_KO[d]).join('') || '요일')));
+    function routStreak(t, ref) {
+      if (!isRout(t)) return 0;
+      let s = 0, c = isDoneOn(t, ref) ? ref : shiftDate(ref, -1), st = t.routine.startDate || ref;
+      for (let i = 0; i < 365 && c >= st; i++, c = shiftDate(c, -1)) {
+        if (!routOccurs(t, c) || isRestOn(t, c)) continue;
+        if (isDoneOn(t, c)) s++; else break;
+      }
+      return s;
+    }
+    function dayRoutStats(d) {
+      const occ = state.tasks.filter((t) => isRout(t) && routOccurs(t, d));
+      if (!occ.length) return { total: 0 };
+      const act = occ.filter((t) => !isRestOn(t, d)), done = act.filter((t) => isDoneOn(t, d)).length, lbl = fmtShortDate(d);
+      if (!act.length) return { total: occ.length, activeCount: 0, pct: 0, cls: 'bg-neutral-400', label: `${lbl} 루틴 전부 쉼` };
+      const pct = Math.round((done / act.length) * 100);
+      return { total: occ.length, activeCount: act.length, pct, cls: pct >= 60 ? 'bg-emerald-600' : (pct >= 20 ? 'bg-amber-400' : 'bg-rose-400'), label: `${lbl} 루틴 ${done}/${act.length} (${pct}%${pct >= 60 ? ' · 초록불!' : ''})` };
+    }
+    const getWeekDates = (d) => { const w = parseDate(d).getDay(), mon = shiftDate(d, w === 0 ? -6 : 1 - w); return Array.from({ length: 7 }, (_, i) => shiftDate(mon, i)); };
+
+    // 깨끗한 빈 화면으로 시작
+    function defaultState() {
+      return {
+        defaultDur: 10,
+        profile: '',
+        profilePresetId: '',
+        habitStats: emptyHabits(),
+        tasks: [],
+        decisions: []
+      };
+    }
+
+    function normState(raw) {
+      const tasks = Array.isArray(raw?.tasks) ? raw.tasks.map((t, i) => {
+        const rd = isValidDate(t?.date) ? t.date : null, r = normRout(t?.routine, rd);
+        return { id: t?.id || uid(), title: String(t?.title || '할 일').trim() || '할 일', durationMin: normDur(t?.durationMin, 10), date: r ? (rd || r.startDate) : rd, startMin: normStartMin(t?.startMin), order: Number.isFinite(Number(t?.order)) ? Number(t.order) : i, done: r ? false : Boolean(t?.done), thinking: Boolean(t?.thinking), decisionId: t?.decisionId || null, routine: r };
+      }) : [];
+      const tids = new Set(tasks.map((t) => t.id));
+      const decisions = Array.isArray(raw?.decisions) ? raw.decisions.map((d) => ({
+        id: d?.id || uid(), title: String(d?.title || '고민').trim() || '고민', linkedTaskId: tids.has(d?.linkedTaskId) ? d.linkedTaskId : null,
+        options: d?.options?.length ? d.options.map((o) => ({ id: o?.id || uid(), name: String(o?.name || '선택지').trim() || '선택지' })) : [{ id: uid(), name: '선택지 A' }, { id: uid(), name: '선택지 B' }],
+        criteria: d?.criteria?.length ? d.criteria.map((c) => ({ id: c?.id || uid(), name: String(c?.name || '기준').trim() || '기준', weight: clamp(c?.weight, 1, 5, 3) })) : suggestCriteria(d?.title).map(([name, weight]) => ({ id: uid(), name, weight })),
+        scores: (d?.scores && typeof d.scores === 'object') ? d.scores : {}
+      })) : [];
+      const dids = new Set(decisions.map((d) => d.id));
+      tasks.forEach((t) => { if (t.decisionId && !dids.has(t.decisionId)) t.decisionId = null; });
+      return { defaultDur: normDur(raw?.defaultDur, 10), profile: String(raw?.profile || '').trim().slice(0, PROFILE_MAX), profilePresetId: PRESETS.some((p) => p.id === raw?.profilePresetId) ? raw.profilePresetId : '', habitStats: normHabits(raw?.habitStats), tasks, decisions };
+    }
+
+    function loadState() {
+      try {
+        const v2 = localStorage.getItem(STORAGE_KEY);
+        if (v2) return normState(JSON.parse(v2));
+      } catch {}
+      return defaultState();
+    }
+    const saveState = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {} };
+    const pushUndo = () => { try { undoSnap = JSON.stringify(state); } catch { undoSnap = null; } };
+    const getTask = (id) => state.tasks.find((t) => t.id === id) || null;
+    const getDec = (id) => state.decisions.find((d) => d.id === id) || null;
+    const untimedOrders = (d) => (d === null ? state.tasks.filter((t) => !isRout(t) && t.date === null && !t.done && normStartMin(t.startMin) === null) : state.tasks.filter((t) => isActiveOn(t, d) && normStartMin(t.startMin) === null)).map((t) => t.order ?? 0);
+    const nextOrder = (d) => { const a = untimedOrders(d); return a.length ? Math.max(...a) + 1 : 0; };
+    const minOrder = (d) => { const a = untimedOrders(d); return a.length ? Math.min(...a) - 1 : 0; };
+
+    function clearArmed() {
+      if (armedTimer) { clearTimeout(armedTimer); armedTimer = null; }
+      if (armedBtn && armedBtn.dataset.ot !== undefined) { armedBtn.textContent = armedBtn.dataset.ot; armedBtn.className = armedBtn.dataset.oc; delete armedBtn.dataset.ot; delete armedBtn.dataset.oc; }
+      armedBtn = null; armedKey = null;
+    }
+    function confirmTwoTap(el, key, fn) {
+      if (armedKey === key) { clearArmed(); fn(); return; }
+      clearArmed(); armedKey = key; armedBtn = el;
+      el.dataset.ot = el.textContent; el.dataset.oc = el.className;
+      el.textContent = '한 번 더 확인'; el.className = 'btn btn-dark';
+      armedTimer = setTimeout(() => { if (armedKey === key) clearArmed(); }, 3000);
+    }
+    function showToast(msg, undo = false) {
+      $('toast-msg').textContent = msg;
+      $('toast-undo').classList.toggle('hidden', !undo || !undoSnap);
+      $('toast').classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => $('toast').classList.add('hidden'), undo ? 4500 : 3000);
+    }
+    function resetDayPlan() { ui.daySeq++; ui.dayLoading = false; ui.dayPlan = null; ui.dayPlanMeta = null; ui.dayPrev = []; ui.dayPrevFill = []; }
+    function changeDate(d) { ui.selectedDate = d; resetDayPlan(); if (!ui.dayModeManual) ui.dayMode = getDefaultMode(d); renderAll(); }
+    function commitChange(msg = '', undo = false) { saveState(); renderAll(); if (msg) showToast(msg, undo); }
+
+    /* ===== 렌더링 ===== */
+    function taskCardHtml(t, o = {}) {
+      const dur = normDur(t.durationMin, 10), sm = normStartMin(t.startMin), r = isRout(t);
+      const streak = r ? routStreak(t, ui.selectedDate) : 0;
+      const rMeta = r ? `${fmtRoutLabel(t.routine)}${streak ? ` · ${streak}일째` : ''}` : '';
+      const cardCls = o.doneRow ? 'bg-neutral-100 border-b border-neutral-300 text-neutral-600' : (o.focus ? 'bg-neutral-900 border-b border-neutral-900 text-white' : (o.past ? 'bg-neutral-100 border-b border-neutral-300 text-neutral-600' : 'bg-white border-b border-neutral-400 hover:bg-neutral-50 text-neutral-900'));
+      const chkCls = o.doneRow ? 'bg-blue-600 border-blue-600 text-white' : (o.focus ? 'border-neutral-400 text-transparent' : 'border-neutral-500 hover:border-neutral-900 text-transparent');
+      const pillCls = o.focus ? 'text-neutral-200 hover:bg-white/15' : 'text-neutral-700 hover:bg-neutral-200';
+      const rBadge = o.doneRow ? 'bg-blue-500 text-white' : 'bg-blue-600 text-white';
+      const left = sm !== null
+        ? (() => { const h = fmt12(sm); return `<button type="button" data-action="edit-time" data-id="${esc(t.id)}" class="w-11 shrink-0 text-right flex flex-col justify-center leading-tight tabular-nums"><span class="text-[10px] ${o.focus ? 'text-neutral-300' : 'text-neutral-600'}">${h.p}</span><span class="text-[12px] font-bold">${h.t}</span></button>`; })()
+        : `<button type="button" data-action="edit-time" data-id="${esc(t.id)}" class="w-11 shrink-0 flex items-center justify-end"><span class="text-[10px] px-1.5 py-0.5 border border-solid ${o.focus ? 'border-neutral-400 text-neutral-300' : 'border-neutral-400 text-neutral-600'}">미정</span></button>`;
+      const range = (sm !== null ? `${fmtAmPm(sm)}–${fmtAmPm(sm + dur, sm)} · ${fmtDur(dur)}` : `${o.showDate ? `${fmtShortDate(t.date)} · ` : ''}${fmtDur(dur)}`) + (rMeta ? ` · ${rMeta}` : '');
+
+      // 미니멀 SVG 화살표 아이콘 (아래: 나중으로 / 위: 오늘로)
+      const svgDown = `<svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="square"><path d="M8 3v9.5M4 9l4 4 4-4"/></svg>`;
+      const svgUp = `<svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="square"><path d="M8 13V3.5M4 7l4-4 4 4"/></svg>`;
+
+      let orderAct = '';
+      if (o.mode === 'day' && !o.doneRow && sm === null) {
+        orderAct = `<div class="flex items-center gap-0.5 shrink-0"><button type="button" data-action="move-up" data-id="${esc(t.id)}" ${o.up ? '' : 'disabled'} class="h-6 w-6 text-[10px] font-bold disabled:opacity-25 ${pillCls}">▲</button><button type="button" data-action="move-down" data-id="${esc(t.id)}" ${o.down ? '' : 'disabled'} class="h-6 w-6 text-[10px] font-bold disabled:opacity-25 ${pillCls}">▼</button></div>`;
+      }
+
+      // 우측 정렬 고정 슬롯: 화살표(나중/오늘로/쉼) + 완료 체크박스
+      let moveBtn = '';
+      if (o.mode === 'day' && !o.doneRow) {
+        moveBtn = r
+          ? `<button type="button" data-action="routine-rest" data-id="${esc(t.id)}" title="오늘 쉼" aria-label="오늘 쉼" class="w-7 h-7 flex items-center justify-center shrink-0 text-[11px] font-medium ${pillCls}">쉼</button>`
+          : `<button type="button" data-action="move-later" data-id="${esc(t.id)}" title="나중으로 내리기" aria-label="나중으로 내리기" class="w-7 h-7 flex items-center justify-center shrink-0 ${pillCls} transition">${svgDown}</button>`;
+      } else if (o.mode === 'later' || o.mode === 'past') {
+        moveBtn = `<button type="button" data-action="move-to-day" data-id="${esc(t.id)}" title="${fmtShortDate(ui.selectedDate)}로 올리기" aria-label="${fmtShortDate(ui.selectedDate)}로 올리기" class="w-7 h-7 flex items-center justify-center shrink-0 ${pillCls} transition">${svgUp}</button>`;
+      } else {
+        moveBtn = `<span class="w-7 h-7 shrink-0" aria-hidden="true"></span>`;
+      }
+
+      return `<div data-task-card="${esc(t.id)}" class="${cardCls} px-2.5 py-2 cursor-pointer transition"><div class="flex items-center gap-2">${o.mode === 'later' ? '' : left}<div class="flex-1 min-w-0"><div class="flex items-center gap-1.5 flex-wrap"><span class="text-[13px] font-semibold leading-snug break-words min-w-0 ${o.doneRow ? 'line-through' : ''}">${esc(t.title)}</span>${o.tag ? `<span class="px-1.5 py-0.5 text-[10px] font-semibold ${o.focus ? 'bg-white text-neutral-900' : 'bg-neutral-300 text-neutral-800'}">${o.tag}</span>` : ''}${o.overlap ? `<span class="px-1.5 py-0.5 text-[10px] font-semibold ${o.focus ? 'bg-white/20 text-white' : 'bg-neutral-300 text-neutral-900'}">겹침</span>` : ''}${r ? `<button type="button" data-action="open-routine" data-id="${esc(t.id)}" class="inline-flex items-center justify-center h-[18px] min-w-[34px] px-1.5 ${rBadge} text-[10px] font-bold leading-none">루틴</button>` : ''}${t.thinking ? `<button type="button" data-action="open-vs" data-id="${esc(t.id)}" class="inline-flex items-center justify-center h-[18px] min-w-[34px] px-1.5 bg-amber-300 text-neutral-950 text-[10px] font-bold leading-none">VS</button>` : ''}</div><div class="mt-1 flex items-center justify-between gap-1.5"><span class="text-[11px] ${o.doneRow ? 'text-neutral-600' : (o.focus ? 'text-neutral-300' : 'text-neutral-600')} tabular-nums truncate">${range}</span>${orderAct}</div></div><div class="flex items-center gap-0.5 shrink-0">${moveBtn}<button type="button" data-action="toggle-done" data-id="${esc(t.id)}" aria-label="${o.doneRow ? '완료 취소' : '완료 표시'}" class="w-7 h-7 -mr-1 flex items-center justify-center shrink-0"><span class="pointer-events-none w-4 h-4 border ${chkCls} flex items-center justify-center text-[10px] font-bold">✓</span></button></div></div></div>`;
+    }
+
+    function renderDayList() {
+      const today = getToday(), isToday = ui.selectedDate === today, lbl = fmtShortDate(ui.selectedDate);
+      const past = isToday ? state.tasks.filter((t) => !isRout(t) && t.date && t.date < today && !t.done).sort((a, b) => a.date.localeCompare(b.date)) : [];
+      if ($('past-section')) {
+        $('past-section').classList.toggle('hidden', !past.length);
+        if (past.length) {
+          $('past-count').textContent = String(past.length);
+          $('past-arrow').textContent = ui.showPast ? '▾' : '▸';
+          $('past-list').classList.toggle('hidden', !ui.showPast);
+          if (ui.showPast) $('past-list').innerHTML = past.map((t) => taskCardHtml(t, { mode: 'past', showDate: true, past: true })).join('');
+        }
+      }
+
+      const active = state.tasks.filter((t) => isActiveOn(t, ui.selectedDate));
+      const doneR = state.tasks.filter((t) => isRout(t) && routOccurs(t, ui.selectedDate) && isDoneOn(t, ui.selectedDate));
+      const restR = state.tasks.filter((t) => isRout(t) && routOccurs(t, ui.selectedDate) && !isDoneOn(t, ui.selectedDate) && isRestOn(t, ui.selectedDate));
+      const rs = dayRoutStats(ui.selectedDate);
+      const dot = rs.total ? ` <button type="button" data-action="routine-dot-info" title="${esc(rs.label)}" class="inline-block w-2.5 h-2.5 ${rs.cls} align-middle ml-1 -mt-0.5"></button>` : '';
+      $('day-heading').innerHTML = `${lbl} 할 일 <span id="day-count" class="font-medium text-neutral-600 tabular-nums">${active.length}</span>${dot}`;
+      const nowEl = $('day-now');
+      if (nowEl) {
+        nowEl.textContent = isToday ? fmtNowClock() : '';
+        nowEl.classList.toggle('hidden', !isToday);
+      }
+      const tot = active.reduce((s, t) => s + normDur(t.durationMin, 10), 0);
+      $('day-total').textContent = tot ? `총 ${fmtDur(tot)}` : '';
+
+      const el = $('day-list');
+      if (!active.length && !restR.length) {
+        el.innerHTML = `<div class="border-b border-solid border-neutral-400 px-3 py-3 text-center text-[11px] text-neutral-600">${lbl} 할 일이 비어 있습니다.</div>`;
+      } else {
+        const timed = active.filter((t) => normStartMin(t.startMin) !== null).sort((a, b) => a.startMin - b.startMin);
+        const untimed = active.filter((t) => normStartMin(t.startMin) === null).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+        const overlaps = new Set();
+        for (let i = 0; i < timed.length; i++) for (let j = i + 1; j < timed.length; j++) {
+          if (timed[i].startMin < timed[j].startMin + normDur(timed[j].durationMin, 10) && timed[j].startMin < timed[i].startMin + normDur(timed[i].durationMin, 10)) { overlaps.add(timed[i].id); overlaps.add(timed[j].id); }
+        }
+        const now = getNowMin();
+        const cur = isToday ? timed.find((t) => now >= t.startMin && now < t.startMin + normDur(t.durationMin, 10)) : null;
+        const nxt = isToday && !cur ? timed.find((t) => t.startMin > now) : null;
+        const focusId = (isToday ? (cur || nxt || untimed[0]) : null)?.id || null;
+
+        const html = [];
+        timed.forEach((t) => {
+          const past = isToday && t.startMin + normDur(t.durationMin, 10) <= now;
+          html.push(taskCardHtml(t, { mode: 'day', focus: focusId === t.id, past, overlap: overlaps.has(t.id), tag: cur?.id === t.id ? '진행' : (nxt?.id === t.id ? '다음' : '') }));
+        });
+        untimed.forEach((t, i) => html.push(taskCardHtml(t, { mode: 'day', focus: focusId === t.id, tag: focusId === t.id ? '지금' : '', up: i > 0, down: i < untimed.length - 1 })));
+        restR.forEach((t) => html.push(`<div data-task-card="${esc(t.id)}" class="border-y border-solid border-neutral-400 bg-neutral-100 px-2.5 py-1.5 flex items-center justify-between gap-2 text-neutral-600 cursor-pointer"><div class="flex items-center gap-1.5 min-w-0"><span class="px-1.5 py-0.5 bg-neutral-300 text-neutral-800 text-[10px] font-semibold">${isToday ? '오늘' : lbl} 쉼</span><span class="text-xs truncate">${esc(t.title)}</span><button type="button" data-action="open-routine" data-id="${esc(t.id)}" class="inline-flex items-center justify-center h-[18px] min-w-[34px] px-1.5 bg-blue-600 text-white text-[10px] font-bold leading-none">루틴</button></div><button type="button" data-action="routine-unrest" data-id="${esc(t.id)}" class="btn h-6">복구</button></div>`));
+        el.innerHTML = html.join('');
+      }
+
+      const drWrap = $('done-routines-wrap');
+      if (doneR.length) {
+        drWrap.classList.remove('hidden');
+        drWrap.innerHTML = `
+          <button type="button" data-action="toggle-done-rout" class="w-full flex items-center justify-between px-2 py-1 text-[11px] font-medium text-neutral-700 hover:text-neutral-900 bg-neutral-100 border-y border-neutral-300">
+            <span>${ui.showDoneRout ? '▾' : '▸'} 완료한 루틴 ${doneR.length}</span>
+            <span class="text-[10px] text-neutral-600">${ui.showDoneRout ? '접기' : '보기'}</span>
+          </button>
+          ${ui.showDoneRout ? doneR.map((t) => taskCardHtml(t, { mode: 'day', doneRow: true })).join('') : ''}`;
+      } else {
+        drWrap.classList.add('hidden');
+        drWrap.innerHTML = '';
+      }
+    }
+
+    function syncProfUI(inpId, prevId, presetId, actionPrefix) {
+      const inp = $(inpId), prev = $(prevId), p = getPreset(presetId);
+      if (inp) inp.placeholder = `예) ${p.text}\n또는) 8시 기상, 12시 점심(샐러드), 오후 7시 헬스 1시간`;
+      document.querySelectorAll(`[data-action="${actionPrefix}-preset"]`).forEach((b) => {
+        const on = b.dataset.id === p.id;
+        b.className = `px-1.5 py-0.5 border text-[10px] whitespace-nowrap shrink-0 ${on ? 'border-neutral-900 bg-neutral-200 text-neutral-900 font-semibold' : 'border-neutral-300 bg-white text-neutral-700'}`;
+      });
+      if (prev) {
+        const has = Boolean(inp?.value.trim());
+        prev.innerHTML = has
+          ? `<span class="truncate">예시(${esc(p.label)}): ${esc(p.text)}</span><span class="flex gap-2 shrink-0"><button type="button" data-action="${actionPrefix}-apply" class="underline">채우기</button><button type="button" data-action="${actionPrefix}-clear" class="underline text-neutral-600">비우기</button></span>`
+          : `<span class="truncate">자유롭게 하루 플랜이나 상황을 적어 주세요 (${esc(p.label)} 예시)</span>`;
+      }
+    }
+
+    function renderRecCard() {
+      const el = $('rec-card');
+      if (!ui.recOpen) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+      const scTop = $('day-plan-scroll')?.scrollTop || 0;
+      el.classList.remove('hidden');
+      const lbl = fmtShortDate(ui.selectedDate);
+
+      if (ui.recEditProf) {
+        el.innerHTML = `
+          <div class="flex items-center justify-between"><span class="text-[11px] font-semibold text-neutral-800">내 상황 · 하루 플랜 자유 입력</span><button type="button" data-action="rec-close" class="w-5 h-5 text-neutral-600">&times;</button></div>
+          <textarea id="rec-profile-input" rows="3" maxlength="${PROFILE_MAX}" class="inp resize-y max-h-40 leading-snug">${esc(state.profile || '')}</textarea>
+          <div id="rec-preset-preview" class="flex items-center justify-between gap-2 text-[10px] text-neutral-600"></div>
+          <div class="flex items-center justify-between gap-1.5 pt-0.5">
+            <div class="flex gap-1 overflow-x-auto no-scrollbar">${PRESETS.map((p) => `<button type="button" data-action="rec-prof-preset" data-id="${p.id}">${p.label}</button>`).join('')}</div>
+            <div class="flex gap-1 shrink-0"><button type="button" data-action="rec-skip-prof" class="btn">${getProfInfo().text ? '취소' : '건너뛰기'}</button><button type="button" data-action="rec-save-prof" class="btn btn-dark">적용</button></div>
+          </div>`;
+        syncProfUI('rec-profile-input', 'rec-preset-preview', ui.recPreset, 'rec-prof');
+        return;
+      }
+
+      const own = String(state.profile || '').trim(), pi = getProfInfo();
+      const ctx = classifyProfileInput(pi.text, pi.isPreset);
+      const profLabel = own
+        ? (ctx.kind === 'background' ? `내 상황: ${esc(own)}` : `${ctx.kind === 'mixed' ? '혼합' : '플랜'}(${ctx.items.length}개): ${esc(own)}`)
+        : (state.profilePresetId ? `가상(${esc(getPreset(state.profilePresetId).label)}): ${esc(getPreset(state.profilePresetId).text)}` : '내 상황·플랜 미입력 · 눌러서 입력');
+      // [하루 추천] [1개 추천] 독립된 작은 사이즈 버튼 2개
+      const head = `
+        <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-neutral-300">
+          <div class="flex items-center gap-1.5">
+            <button type="button" data-action="rec-tab" data-tab="day" class="h-6 px-2.5 border text-[11px] font-semibold flex items-center justify-center whitespace-nowrap transition ${ui.recTab === 'day' ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-700 border-neutral-400 hover:bg-neutral-100'}">하루 추천</button>
+            <button type="button" data-action="rec-tab" data-tab="single" class="h-6 px-2.5 border text-[11px] font-semibold flex items-center justify-center whitespace-nowrap transition ${ui.recTab === 'single' ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-700 border-neutral-400 hover:bg-neutral-100'}">1개 추천</button>
+          </div>
+          <button type="button" data-action="rec-close" class="w-6 h-6 flex items-center justify-center text-neutral-600 hover:text-neutral-900 shrink-0">&times;</button>
+        </div>
+        <button type="button" data-action="rec-edit-prof" class="w-full flex items-center justify-between gap-2 px-2 py-1 bg-neutral-100 hover:bg-neutral-200 border ${own ? 'border-neutral-400 text-neutral-900' : 'border-solid border-neutral-400 text-neutral-600'} text-left">
+          <span class="text-[11px] truncate">${profLabel}</span><span class="text-[10px] font-semibold text-neutral-700 shrink-0">${own ? '수정' : '입력'}</span>
+        </button>`;
+
+      if (ui.recTab === 'single') {
+        if (ui.recLoading || !ui.recItem) { el.innerHTML = `${head}<div class="text-xs text-neutral-600 py-1">추천을 불러오는 중...</div>`; return; }
+        const r = ui.recItem;
+        el.innerHTML = `${head}<div><div class="flex items-center gap-1.5 flex-wrap"><span class="text-[13px] font-semibold">${esc(r.title)}</span><span class="text-[11px] text-neutral-600">${fmtDur(r.durationMin)}</span></div>${r.reason ? `<p class="text-[11px] text-neutral-600 mt-0.5">${esc(r.reason)}</p>` : ''}</div><div class="flex justify-end gap-1"><button type="button" data-action="rec-next" class="btn">다른 거</button><button type="button" data-action="rec-add-later" class="btn">나중으로</button><button type="button" data-action="rec-add-day" class="btn btn-dark">${lbl} 넣기</button></div>`;
+        return;
+      }
+
+      const modeMeta = DAY_MODES.find((m) => m.id === ui.dayMode) || DAY_MODES[0];
+      const modes = `<div class="grid grid-cols-4 gap-1">${DAY_MODES.map((m) => `<button type="button" data-action="day-mode" data-mode="${m.id}" class="btn ${ui.dayMode === m.id ? 'btn-dark' : ''}">${m.label}</button>`).join('')}</div>`;
+      const laterCnt = state.tasks.filter((t) => !isRout(t) && t.date === null && !t.done).length;
+      const showLater = laterCnt > 0 && (ui.dayMode === 'weekday' || ui.dayMode === 'holiday');
+
+      if (ui.dayLoading) { el.innerHTML = `${head}${modes}<div class="text-xs text-neutral-600 py-1.5">${lbl} 일정을 정리하는 중...</div>`; return; }
+
+      if (!ui.dayPlan) {
+        const hasSched = ctx.kind === 'schedule' || ctx.kind === 'mixed';
+        el.innerHTML = `${head}${modes}${hasSched
+          ? `<div class="px-2 py-1.5 bg-blue-50 border border-blue-300 text-[11px] text-blue-900"><strong>${ctx.kind === 'mixed' ? '혼합형 인식' : '하루 플랜 인식'}</strong> · 적은 일과 <strong>${ctx.items.length}개</strong> 고정 + 빈 시간(90분+) 보완</div>`
+          : `<div class="text-[11px] text-neutral-600">${esc(modeMeta.hint)}${own ? ' · 자유롭게 적은 플랜도 아래 버튼으로 바로 정리 가능' : ''}</div>`}${showLater ? `<label class="inline-flex items-center gap-1.5 text-[11px] text-neutral-800 cursor-pointer"><input id="chk-day-later" type="checkbox" ${ui.dayIncLater ? 'checked' : ''} class="w-3.5 h-3.5 accent-neutral-900" />나중 할 일(${laterCnt}개) 중 1~2개 섞기</label>` : ''}<div class="flex items-center justify-end gap-1.5 pt-0.5">${own ? `<button type="button" data-action="day-gen-full" class="btn">${hasSched ? '새 풀코스' : `${lbl} 풀코스 짜기`}</button><button type="button" data-action="day-gen-sched" class="btn ${hasSched ? 'btn-dark' : 'border-blue-400 text-blue-900 bg-blue-50'}">내 플랜 정리하기</button>` : `<button type="button" data-action="day-gen-full" class="btn btn-dark">${lbl} 하루 풀코스 짜기</button>`}</div>`;
+        return;
+      }
+
+      const isSched = ui.dayPlanMeta && ui.dayPlanMeta.mode === 'schedule';
+      const fixCnt = ui.dayPlan.filter((x) => x.source === 'user_schedule').length;
+      const fills = ui.dayPlan.filter((x) => x.source === 'ai_fill');
+      const chkCnt = ui.dayPlan.filter((x) => x.checked).length;
+      const bar = isSched ? `<div class="flex items-center justify-between text-[11px]"><span><span class="px-1.5 py-0.5 bg-blue-600 text-white text-[10px] font-bold mr-1">내 일과 ${fixCnt}</span><span class="px-1.5 py-0.5 bg-blue-50 text-blue-800 border border-blue-300 text-[10px] font-semibold">AI 보완 ${fills.length}</span></span>${fills.length ? `<button type="button" data-action="day-toggle-fills" class="text-[10px] font-semibold text-neutral-700 underline">${fills.some((x) => x.checked) ? 'AI 보완 해제' : 'AI 보완 선택'}</button>` : ''}</div>` : '';
+
+      el.innerHTML = `${head}${modes}${bar}<div id="day-plan-scroll" class="max-h-64 overflow-y-auto thin-scroll space-y-0 pr-0.5">${ui.dayPlan.length ? ui.dayPlan.map((it) => {
+        const isF = it.source === 'user_schedule', isA = it.source === 'ai_fill';
+        const rCls = it.checked ? 'border-neutral-400 bg-white text-neutral-900' : 'border-neutral-300 bg-white text-neutral-500';
+      const badge = isSched ? (isF ? `<span class="px-1 py-0.5 bg-blue-600 text-white text-[10px] font-bold leading-none">내 일과</span>` : (isA ? `<span class="px-1 py-0.5 bg-blue-50 text-blue-800 border border-blue-300 text-[10px] font-semibold leading-none">AI 보완</span>` : '')) : '';
+      return `<label class="flex items-start gap-2 px-2 py-2 border-b ${rCls} cursor-pointer"><input type="checkbox" data-day-pick="${esc(it.id)}" ${it.checked ? 'checked' : ''} class="w-3.5 h-3.5 mt-0.5 ${isF ? 'accent-blue-600' : 'accent-neutral-900'} shrink-0" /><span class="text-[11px] font-semibold tabular-nums whitespace-nowrap mt-0.5">${fmtAmPm(it.startMin)}</span><span class="text-xs font-medium break-words flex-1 min-w-0">${esc(it.title)}${it.alreadyExists ? ' <span class="text-[10px] text-neutral-600">·등록됨</span>' : (it.shifted ? ' <span class="text-[10px] text-amber-800">·시각조정</span>' : '')}</span><span class="flex items-center gap-1 shrink-0 mt-0.5">${badge}${it.laterId ? '<span class="px-1 py-0.5 bg-neutral-300 text-neutral-800 text-[10px] font-semibold">나중</span>' : ''}<span class="text-[10px] text-neutral-600 tabular-nums">${fmtDur(it.durationMin)}</span></span></label>`;
+    }).join('') : '<div class="text-xs text-neutral-600 py-1">빈 시간이 부족합니다.</div>'}</div><div class="flex justify-between gap-1.5 pt-0.5"><button type="button" data-action="day-regen" class="btn border-neutral-400">${isSched ? '보완만 다시 짜기' : '다시 짜기'}</button><button type="button" data-action="day-commit" ${chkCnt ? '' : 'disabled'} class="btn btn-dark">${lbl}에 넣기 (${chkCnt}개)</button></div>`;
+      if (scTop > 0 && $('day-plan-scroll')) $('day-plan-scroll').scrollTop = scTop;
+    }
+
+    function renderAll() {
+      const m = fmtDateHeader(ui.selectedDate);
+      $('day-badge').textContent = String(m.dayNum);
+      $('date-label').textContent = m.label;
+      $('btn-go-today').classList.toggle('hidden', ui.selectedDate === getToday());
+      renderDayList();
+
+      const later = state.tasks.filter((t) => !isRout(t) && t.date === null && !t.done).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+      $('later-count').textContent = String(later.length);
+      $('later-arrow').textContent = ui.showLater ? '▾' : '▸';
+      $('later-list').classList.toggle('hidden', !ui.showLater);
+      if (ui.showLater) $('later-list').innerHTML = later.length ? later.map((t) => taskCardHtml(t, { mode: 'later' })).join('') : '<div class="border-b border-solid border-neutral-400 px-3 py-3 text-center text-[11px] text-neutral-600">나중에 할 일이 비어 있습니다.</div>';
+
+      const hasTxt = Boolean($('dump-input').value.trim()), hasKey = Boolean(getApiKey());
+      $('composer-actions').classList.toggle('hidden', !(hasTxt || ui.trayOpen));
+      $('input-tray').classList.toggle('hidden', !ui.trayOpen);
+      document.querySelectorAll('.dur-btn').forEach((b) => b.classList.toggle('btn-dark', Number(b.dataset.dur) === state.defaultDur));
+      const tLbl = ui.targetLater ? '나중 할 일' : fmtShortDate(ui.selectedDate);
+      $('btn-toggle-target').textContent = tLbl;
+      const pm = hhmmToMin($('input-time').value);
+      $('btn-toggle-tray').textContent = `${fmtDur(state.defaultDur)}${pm !== null ? ` · ${fmtAmPm(pm)}` : ''} · ${tLbl} ${ui.trayOpen ? '▴' : '▾'}`;
+      $('btn-split').textContent = ui.isSplitting ? '쪼개는 중...' : (hasKey ? 'AI로 쪼개기' : '빠른 쪼개기');
+      $('btn-split').disabled = ui.isSplitting;
+      $('btn-add').disabled = ui.isSplitting || ui.recLoading || ui.dayLoading;
+      $('btn-add').textContent = hasTxt ? '추가' : (hasKey ? 'AI 추천' : '할 일 추천');
+      renderRecCard();
+    }
+
+    /* ===== 추가 / 쪼개기 / AI 추천 / 하루 플랜 ===== */
+    function addSingle() {
+      const inp = $('dump-input'), raw = inp.value.trim();
+      if (!raw) { inp.focus(); return; }
+      const tp = parseStartTimeKo(raw), dp = parseDurationKo(tp.title, state.defaultDur);
+      const sm = hhmmToMin($('input-time').value) ?? tp.startMin, td = ui.targetLater ? null : ui.selectedDate;
+      pushUndo();
+      state.tasks.push({ id: uid(), title: dp.title, durationMin: dp.durationMin, date: td, startMin: sm, order: nextOrder(td), done: false, thinking: detectThinking(raw), decisionId: null, routine: null });
+      recordHabit('input_add', { title: dp.title, durationMin: dp.durationMin, startMin: sm });
+      inp.value = ''; inp.style.height = 'auto'; $('input-time').value = ''; $('btn-clear-time').classList.add('hidden'); ui.trayOpen = false;
+      commitChange(`'${dp.title}' ${td ? fmtShortDate(td) : '나중'}에 추가됨`, true);
+    }
+
+    async function splitInput() {
+      const inp = $('dump-input'), raw = inp.value.trim();
+      if (!raw || ui.isSplitting) return;
+      ui.isSplitting = true; renderAll();
+      let items = null, err = null;
+      const localSched = classifyProfileInput(raw, false, false);
+      if (localSched.items.length >= 2) {
+        items = localSched.items.map((it) => ({ title: it.title, durationMin: it.durationMin, startMin: it.startMin, thinking: detectThinking(it.title) }));
+      } else if (getApiKey()) {
+        const res = await callGemini(`한국어 ADHD 실행 비서. 입력에 시각(8시, 12시 등)이 적힌 일정들이 있으면 startTime("HH:MM")과 소요시간을 그대로 유지해 분리하고, 일반 막막한 할 일이면 10~30분 행동 2~5개로 나눠 JSON 배열만 반환: [{"title":"18자 이내","startTime":null,"durationMin":10,"thinking":false}]. 입력: ${JSON.stringify(raw)}`);
+        if (res.ok && Array.isArray(res.data) && res.data.length) items = res.data.map((x) => ({ title: String(x?.title || '').trim(), durationMin: normDur(x?.durationMin, 10), startMin: hhmmToMin(x?.startTime) ?? normStartMin(x?.startMin), thinking: Boolean(x?.thinking) || detectThinking(x?.title) })).filter((x) => x.title);
+        else err = res.error;
+      }
+      if (!items) items = quickSplitLocal(raw, state.defaultDur);
+      ui.isSplitting = false;
+      if (!items.length) { renderAll(); showToast('나눌 항목을 찾지 못했습니다.'); return; }
+      const td = ui.targetLater ? null : ui.selectedDate; let ord = nextOrder(td);
+      pushUndo();
+      items.forEach((it) => state.tasks.push({ id: uid(), title: it.title, durationMin: it.durationMin, date: td, startMin: normStartMin(it.startMin), order: ord++, done: false, thinking: Boolean(it.thinking), decisionId: null, routine: null }));
+      inp.value = ''; inp.style.height = 'auto'; ui.trayOpen = false;
+      commitChange(err ? `AI 실패(${err}) · 기본 쪼개기 ${items.length}개 추가` : `${items.length}개로 나눠 추가했습니다.`, true);
+    }
+
+    function openRec(tab = 'day') {
+      ui.trayOpen = false; ui.recOpen = true; ui.recTab = tab;
+      if (!ui.dayModeManual) ui.dayMode = getDefaultMode(ui.selectedDate);
+      if (!getProfInfo().text && !ui.recSkipProf) {
+        ui.recPreset = state.profilePresetId || 'worker';
+        ui.recEditProf = true;
+        renderAll();
+        setTimeout(() => $('rec-profile-input')?.focus(), 40);
+        return;
+      }
+      ui.recEditProf = false;
+      if (tab === 'single') { ui.recItem = null; fetchRec(); }
+      else renderAll();
+    }
+
+    async function fetchRec() {
+      if (ui.recLoading) return;
+      const seq = ++ui.recSeq; ui.recLoading = true; renderAll();
+      const avoid = [...new Set([...ui.recHistory, ...state.tasks.filter((t) => isRout(t) ? routOccurs(t, ui.selectedDate) : !t.done).map((t) => t.title)])];
+      const prof = getProfInfo().text, hab = habitPromptText();
+      let rec = null, err = null;
+      if (getApiKey()) {
+        const res = await callGemini(`한국어 ADHD 코치. 지금 부담 없이 할 일 1개만 JSON 객체 반환: {"title":"18자 이내","durationMin":10,"reason":"18자 이내"}\n상황: ${JSON.stringify(prof || '보통 일상')}\n시각: ${fmtAmPm(getNowMin())}${hab ? `\n패턴:\n${hab}` : ''}\n제외: ${avoid.slice(-15).join(', ') || '없음'}`);
+        if (seq !== ui.recSeq) return;
+        if (res.ok && res.data?.title) rec = { title: String(res.data.title).trim(), durationMin: normDur(res.data.durationMin, 20), reason: String(res.data.reason || '').trim().slice(0, 36) };
+        else err = res.error;
+      }
+      if (seq !== ui.recSeq) return;
+      if (!rec) rec = pickLocalRec(prof, avoid);
+      ui.recLoading = false; ui.recItem = rec; ui.recHistory = [...ui.recHistory.slice(-19), rec.title];
+      renderAll();
+      if (err) showToast(`AI 실패(${err}) · 기본 추천 표시`);
+    }
+
+    async function runDayPlan(forceMode, isRegen = false) {
+      if (ui.dayLoading) return;
+      const seq = ++ui.daySeq, mode = ui.dayMode, dStr = ui.selectedDate;
+      const incLater = ui.dayIncLater && (mode === 'weekday' || mode === 'holiday');
+      const pi = getProfInfo();
+      const isSched = forceMode === 'schedule' || (forceMode === 'auto' && classifyProfileInput(pi.text, pi.isPreset).kind !== 'background');
+      const ctx = isSched ? classifyProfileInput(pi.text, pi.isPreset, true) : { kind: 'background', bgText: pi.text, items: [] };
+      const { startMin, endMin } = getDayWindow(mode);
+
+      let imm = [], immFill = [];
+      if (isRegen && ui.dayPlan?.length) {
+        if (isSched) { immFill = ui.dayPlan.filter((x) => x.source === 'ai_fill' && !x.laterId).map((x) => x.title); ui.dayPrevFill = [...new Set([...ui.dayPrevFill.slice(-16), ...immFill])]; }
+        else { imm = ui.dayPlan.filter((x) => !x.laterId).map((x) => x.title); ui.dayPrev = [...new Set([...ui.dayPrev.slice(-16), ...imm])]; }
+      } else if (!isRegen) { ui.dayPrev = []; ui.dayPrevFill = []; }
+
+      ui.dayVer++; ui.dayLoading = true; ui.dayPlan = null; ui.dayPlanMeta = null; renderAll();
+      const busyTasks = getBusyTimed(dStr), busyInt = busyTasks.map((t) => [t.startMin, t.startMin + normDur(t.durationMin, 10)]);
+      const laterTasks = incLater ? state.tasks.filter((t) => !isRout(t) && t.date === null && !t.done).slice(0, 5) : [];
+      const laterMap = new Map(laterTasks.map((t) => [t.id, t]));
+      let plan = null, err = null, fallbackUsed = false;
+
+      try {
+        if (getApiKey()) {
+          const busyDesc = busyTasks.map((t) => `${minToHHMM(t.startMin)}~${minToHHMM(t.startMin + normDur(t.durationMin, 10))}(${t.title})`).join(', ') || '없음';
+          const laterDesc = laterTasks.map((t) => `id:${t.id}|${t.title}(${t.durationMin}분)`).join(', ') || '없음';
+          const hab = habitPromptText();
+          const prompt = isSched
+            ? `ADHD 하루 일정 정리 어시스턴트. 아래 [고정 일과]는 절대 고정 스케줄입니다. 고정 일과 사이의 빈 시간(90분 이상 여유 구간)에만 가벼운 할 일·휴식·전환 버퍼(fixed:false, source:"ai_fill", 15~30분, 최대 5개)를 제안해 JSON 배열만 반환하세요.\n날짜:${fmtDateHeader(dStr).label} / 분위기:${DAY_MODES.find((m) => m.id === mode).label}\n기존 일정:${busyDesc}\n[원문]: ${JSON.stringify(pi.text)}\n[고정 일과]: ${ctx.items.map((x) => `${minToHHMM(x.startMin)}~${minToHHMM(x.startMin + x.durationMin)} ${x.title}`).join(' / ')}${hab ? `\n패턴:\n${hab}` : ''}\n나중 할 일:${laterDesc}\n형식:[{"title":"제목","startTime":"HH:MM","durationMin":20,"fixed":false,"source":"ai_fill","laterId":null}]`
+            : `ADHD 데일리 플래너. 기상~식사~활동 풀코스 7~9개를 JSON 배열만 반환.\n날짜:${fmtDateHeader(dStr).label}(${DAY_MODES.find((m) => m.id === mode).label}) 시간대:${minToHHMM(startMin)}~${minToHHMM(endMin)}\n기존일정:${busyDesc}\n상황:${JSON.stringify(pi.text || '보통 일상')}${hab ? `\n패턴:\n${hab}` : ''}\n나중할일:${laterDesc}\n형식:[{"title":"22자 이내","startTime":"HH:MM","durationMin":30,"laterId":null}]`;
+
+          const res = await callGemini(prompt);
+          if (seq !== ui.daySeq) return;
+          if (res.ok && Array.isArray(res.data) && res.data.length) {
+            const usedBusy = busyInt.map((b) => [...b]), usedLater = new Set(), normT = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();
+            if (isSched) {
+              const effS = Math.max(0, Math.min(startMin, ...(ctx.items.length ? ctx.items.map((x) => x.startMin) : [startMin])));
+              const effE = Math.min(1440, Math.max(endMin, ...(ctx.items.length ? ctx.items.map((x) => x.startMin + x.durationMin) : [endMin])));
+              const pFix = [], pFil = [];
+              const fixSource = ctx.items.length >= 2 ? ctx.items : res.data.filter((x) => x && (x.fixed === true || x.source === 'user_schedule')).map((rf) => ({
+                title: String(rf?.title || '').trim(),
+                startMin: hhmmToMin(rf?.startTime) ?? startMin,
+                durationMin: normDur(rf?.durationMin, 30)
+              })).filter((x) => x.title);
+              for (const rf of fixSource.slice().sort((a, b) => a.startMin - b.startMin)) {
+                const dup = busyTasks.find((t) => normT(t.title) === normT(rf.title) && Math.abs(t.startMin - rf.startMin) <= 30);
+                if (dup) { pFix.push({ id: uid(), checked: false, alreadyExists: true, title: rf.title, startMin: dup.startMin, durationMin: normDur(dup.durationMin, rf.durationMin), laterId: null, fixed: true, source: 'user_schedule', shifted: false }); continue; }
+                const p = findSlot(rf.startMin, rf.durationMin, usedBusy, effS, effE, true); usedBusy.push([p.startMin, p.startMin + rf.durationMin]);
+                pFix.push({ id: uid(), checked: true, alreadyExists: false, title: rf.title, startMin: p.startMin, durationMin: rf.durationMin, laterId: null, fixed: true, source: 'user_schedule', shifted: p.shifted });
+              }
+              for (const rfl of res.data.filter((x) => x && !(x.fixed === true || x.source === 'user_schedule')).slice(0, 6)) {
+                const title = String(rfl?.title || '').trim(); if (!title) continue;
+                if (pFix.some((fx) => normT(fx.title) === normT(title))) continue;
+                const dur = normDur(rfl?.durationMin, 20), f = findSlot(hhmmToMin(rfl?.startTime) ?? startMin, dur, usedBusy, effS, effE);
+                if (!f) continue; usedBusy.push([f.startMin, f.startMin + dur]);
+                const lid = (rfl?.laterId && laterMap.has(rfl.laterId) && !usedLater.has(rfl.laterId)) ? rfl.laterId : null;
+                if (lid) usedLater.add(lid);
+                pFil.push({ id: uid(), checked: true, title: lid ? laterMap.get(lid).title : title, startMin: f.startMin, durationMin: dur, laterId: lid, fixed: false, source: 'ai_fill', shifted: false });
+              }
+              if (pFix.length) plan = [...pFix, ...pFil].sort((a, b) => a.startMin - b.startMin);
+              else fallbackUsed = true;
+            } else {
+              const parsed = [];
+              for (const it of res.data.slice(0, 10)) {
+                const title = String(it?.title || '').trim(); if (!title) continue;
+                const dur = normDur(it?.durationMin, 30), f = findSlot(hhmmToMin(it?.startTime) ?? startMin, dur, usedBusy, startMin, endMin);
+                if (!f) continue; usedBusy.push([f.startMin, f.startMin + dur]);
+                const lid = (it?.laterId && laterMap.has(it.laterId) && !usedLater.has(it.laterId)) ? it.laterId : null;
+                if (lid) usedLater.add(lid);
+                parsed.push({ id: uid(), checked: true, title: lid ? laterMap.get(lid).title : title, startMin: f.startMin, durationMin: dur, laterId: lid, fixed: false, source: 'ai_full', shifted: false });
+              }
+              if (parsed.length) plan = parsed.sort((a, b) => a.startMin - b.startMin);
+            }
+          } else err = res.error;
+        }
+        if (!plan) plan = isSched ? buildLocalSchedPlan(ctx, mode, dStr, incLater, ui.dayPrevFill, immFill) : buildLocalFullPlan(mode, dStr, incLater, ui.dayPrev, imm);
+      } finally { if (seq === ui.daySeq) ui.dayLoading = false; }
+
+      if (seq !== ui.daySeq) return;
+      ui.dayPlan = plan;
+      ui.dayPlanMeta = { mode: isSched ? 'schedule' : 'full' };
+      renderAll();
+      if (err) showToast(`AI 실패(${err}) · 기본 엔진으로 정리했습니다.`);
+      else if (fallbackUsed) showToast('내 플랜 누락 방지를 위해 기본 파서로 배치했습니다.');
+      else if (isRegen) showToast(isSched ? '내 일과는 유지하고 AI 보완만 다시 짰습니다.' : '새로운 조합으로 다시 짰습니다.');
+    }
+
+    function commitDayPlan() {
+      const picked = (ui.dayPlan || []).filter((x) => x.checked);
+      if (!picked.length) return;
+      const td = ui.selectedDate;
+      pushUndo(); recordHabit('day_mode', { mode: ui.dayMode });
+      ui.dayPlan.forEach((it) => {
+        if (it.checked) recordHabit(it.source === 'user_schedule' ? 'input_add' : 'day_accept', it);
+        else if (!it.laterId && it.source !== 'user_schedule') recordHabit('day_reject', it);
+      });
+      picked.forEach((it) => {
+        const lt = it.laterId ? getTask(it.laterId) : null;
+        if (lt && lt.date === null && !lt.done) { lt.date = td; lt.startMin = it.startMin; lt.durationMin = normDur(it.durationMin, lt.durationMin); lt.order = nextOrder(td); }
+        else state.tasks.push({ id: uid(), title: it.title, durationMin: normDur(it.durationMin, 20), date: td, startMin: it.startMin, order: nextOrder(td), done: false, thinking: detectThinking(it.title), decisionId: null, routine: null });
+      });
+      resetDayPlan(); ui.recOpen = false;
+      commitChange(`${fmtShortDate(td)} 일정 ${picked.length}개를 넣었습니다.`, true);
+    }
+
+    /* ===== 모달 1: 통합 편집 (할 일 / 설정) ===== */
+    const closeEditor = () => { clearArmed(); ui.editorMode = null; ui.editId = null; $('editor-modal').classList.add('hidden'); };
+    function syncEdTaskPrev() {
+      const d = normDur($('ed-dur')?.value, ui.editDur || 10); ui.editDur = d;
+      document.querySelectorAll('.ed-dur-btn').forEach((b) => b.classList.toggle('btn-dark', Number(b.dataset.dur) === d));
+      const sm = hhmmToMin($('ed-time')?.value || '');
+      if ($('ed-time-preview')) $('ed-time-preview').textContent = sm !== null ? `${fmtAmPm(sm)}–${fmtAmPm(sm + d, sm)}` : `미정 · ${fmtDur(d)}`;
+    }
+    function syncEdRout() {
+      const on = Boolean($('ed-routine')?.checked);
+      $('ed-routine-opts')?.classList.toggle('hidden', !on);
+      document.querySelectorAll('[data-action="ed-rout-freq"]').forEach((b) => b.classList.toggle('btn-blue', b.dataset.freq === ui.editFreq));
+      const dw = $('ed-routine-days');
+      if (dw) {
+        dw.classList.toggle('hidden', !(on && ui.editFreq === 'custom'));
+        dw.innerHTML = MON_FIRST.map((d) => `<button type="button" data-action="ed-rout-day" data-day="${d}" class="btn ${ui.editDays.includes(d) ? 'btn-blue' : ''}">${DAY_KO[d]}</button>`).join('');
+      }
+    }
+
+    function openEditor(mode, id = null, focusTime = false) {
+      clearArmed(); ui.editorMode = mode; ui.editId = id;
+      const body = $('editor-body'), foot = $('editor-footer');
+      if (mode === 'task') {
+        const t = getTask(id); if (!t) return closeEditor();
+        const r = isRout(t); ui.editDur = normDur(t.durationMin, 10); ui.editFreq = r ? t.routine.freq : 'daily'; ui.editDays = r && t.routine.days?.length ? [...t.routine.days] : [1, 3, 5];
+        $('editor-title').textContent = '할 일 편집';
+        body.innerHTML = `
+          <div><label class="block text-xs font-semibold text-neutral-700 mb-1">할 일 이름</label><input id="ed-title" type="text" value="${esc(t.title)}" class="inp text-sm font-medium" /></div>
+          <div class="grid grid-cols-2 gap-2">
+            <div><label class="block text-xs font-semibold text-neutral-700 mb-1">${r ? '시작 날짜' : '날짜 (비우면 나중)'}</label><input id="ed-date" type="date" value="${esc((r ? t.routine.startDate : t.date) || '')}" class="inp" /></div>
+            <div><label class="block text-xs font-semibold text-neutral-700 mb-1">시작 시각</label><input id="ed-time" type="time" value="${normStartMin(t.startMin) !== null ? minToHHMM(t.startMin) : ''}" class="inp tabular-nums" /></div>
+          </div>
+          <div class="flex items-center justify-between gap-1 flex-wrap">
+            <div class="flex gap-1">${[['now','지금'],['09:00','9시'],['14:00','14시'],['19:00','19시'],['','미정']].map(([v,l]) => `<button type="button" data-action="ed-time" data-val="${v}" class="btn h-6">${l}</button>`).join('')}</div>
+            <span id="ed-time-preview" class="text-[11px] font-semibold text-neutral-600 tabular-nums"></span>
+          </div>
+          <div>
+            <div class="flex items-center justify-between mb-1"><label class="text-xs font-semibold text-neutral-700">소요 시간 (분)</label><input id="ed-dur" type="number" min="5" max="240" value="${ui.editDur}" class="inp w-16 text-center tabular-nums" /></div>
+            <div class="grid grid-cols-4 gap-1.5">${[10,20,30,60].map((m) => `<button type="button" data-action="ed-dur" data-dur="${m}" class="ed-dur-btn btn tabular-nums">${m}분</button>`).join('')}</div>
+          </div>
+          <div class="p-2.5 bg-neutral-100 border border-neutral-300 space-y-2">
+            <label class="flex items-center justify-between cursor-pointer text-xs font-semibold"><span>루틴으로 반복하기</span><input id="ed-routine" type="checkbox" ${r ? 'checked' : ''} class="w-4 h-4 accent-blue-600" /></label>
+            <div id="ed-routine-opts" class="${r ? '' : 'hidden'} space-y-1.5">
+              <div class="grid grid-cols-4 gap-1">${[['daily','매일'],['weekdays','평일'],['weekends','주말'],['custom','요일']].map(([f,l]) => `<button type="button" data-action="ed-rout-freq" data-freq="${f}" class="btn">${l}</button>`).join('')}</div>
+              <div id="ed-routine-days" class="hidden grid grid-cols-7 gap-1"></div>
+            </div>
+            ${r ? `<button type="button" data-action="open-routine" data-id="${esc(t.id)}" class="btn w-full bg-blue-100 text-blue-900 border-blue-300">루틴 7일 신호등 보기</button>` : ''}
+          </div>
+          <div class="p-2.5 bg-neutral-100 border border-neutral-300 space-y-2">
+            <label class="flex items-center justify-between cursor-pointer text-xs font-semibold"><span>고민 중 표시 (VS 배지)</span><input id="ed-thinking" type="checkbox" ${t.thinking ? 'checked' : ''} class="w-4 h-4 accent-neutral-900" /></label>
+            <button type="button" data-action="open-vs" data-id="${esc(t.id)}" class="btn w-full bg-amber-300 text-neutral-950 border-amber-400">VS 비교로 고르기</button>
+          </div>`;
+        foot.innerHTML = `<button type="button" data-action="ed-del" class="btn">삭제</button><div class="flex gap-1.5"><button type="button" data-action="close-editor" class="btn">취소</button><button type="button" data-action="ed-save" class="btn btn-dark px-4">저장</button></div>`;
+        syncEdTaskPrev(); syncEdRout();
+        if (focusTime) setTimeout(() => $('ed-time')?.focus(), 50);
+      } else {
+        ui.setPreset = state.profilePresetId || 'worker';
+        const done = state.tasks.filter((t) => !isRout(t) && t.done).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+        $('editor-title').textContent = '설정 & 백업';
+        body.innerHTML = `
+          <div class="p-2.5 bg-neutral-100 border border-neutral-300 text-xs text-neutral-800"><strong class="text-neutral-900">상태: ${getApiKey() ? 'Gemini API 연결됨' : '기본 모드 (API 키 없이 사용 가능)'}</strong>${keyBlocked ? '<br/>미리보기 창 제한으로 새로고침 전까지만 키 유지' : ''}</div>
+          <div><label class="block text-xs font-semibold text-neutral-700 mb-1">Gemini API 키 (선택 · 기기 저장)</label><input id="ed-api-key" type="password" value="${esc(getApiKey())}" placeholder="AIza... 키 입력 후 저장" class="inp" /></div>
+          <div class="space-y-1.5">
+            <label class="block text-xs font-semibold text-neutral-700">내 상황 · 하루 플랜 자유 입력</label>
+            <textarea id="ed-settings-profile" rows="3" maxlength="${PROFILE_MAX}" class="inp resize-y max-h-40 leading-snug">${esc(state.profile || '')}</textarea>
+            <div id="ed-settings-preset-preview" class="flex items-center justify-between gap-2 text-[10px] text-neutral-600"></div>
+            <div class="flex gap-1 flex-wrap">${PRESETS.map((p) => `<button type="button" data-action="set-prof-preset" data-id="${p.id}">${p.label}</button>`).join('')}</div>
+          </div>
+          <div class="pt-2 border-t border-neutral-300 space-y-1.5">
+            <div class="flex items-center justify-between"><span class="text-xs font-semibold text-neutral-800">끝낸 것 기록 ${done.length}</span>${done.length ? '<button type="button" data-action="clear-done" class="text-[11px] text-neutral-600 underline">비우기</button>' : ''}</div>
+            <div class="max-h-36 overflow-y-auto thin-scroll space-y-1">${done.length ? done.map((t) => `<div class="flex items-center justify-between gap-2 px-2 py-1.5 bg-neutral-100 border border-neutral-300 text-xs text-neutral-600"><div class="flex items-center gap-2 min-w-0 flex-1"><button type="button" data-action="toggle-done" data-id="${esc(t.id)}" class="w-4 h-4 bg-neutral-900 text-white text-[10px] shrink-0">✓</button><span class="line-through truncate">${esc(t.title)}</span></div><button type="button" data-action="del-task" data-id="${esc(t.id)}" class="w-5 h-5 text-neutral-600">&times;</button></div>`).join('') : '<div class="text-[11px] text-neutral-600">끝낸 항목이 없습니다.</div>'}</div>
+          </div>
+          <div class="pt-2 border-t border-neutral-300 space-y-1.5">
+            <div class="grid grid-cols-2 gap-1.5"><button type="button" data-action="export-json" class="btn border-neutral-400">백업 저장 (.json)</button><button type="button" data-action="import-json" class="btn border-neutral-400">백업 불러오기</button></div>
+            <button type="button" data-action="reset-demo" class="btn w-full bg-neutral-100">전체 데이터 비우기</button>
+          </div>`;
+        foot.innerHTML = `<span></span><div class="flex gap-1.5"><button type="button" data-action="close-editor" class="btn">닫기</button><button type="button" data-action="ed-save-set" class="btn btn-dark px-4">저장</button></div>`;
+        syncProfUI('ed-settings-profile', 'ed-settings-preset-preview', ui.setPreset, 'set-prof');
+      }
+      $('editor-modal').classList.remove('hidden');
+    }
+
+    /* ===== 모달 2: 루틴 7일 신호등 ===== */
+    const closeRoutModal = () => { clearArmed(); ui.routId = null; $('routine-modal').classList.add('hidden'); renderAll(); };
+    function renderRoutModal() {
+      const t = getTask(ui.routId); if (!t || !isRout(t)) return closeRoutModal();
+      const r = t.routine, today = getToday(), ref = ui.selectedDate, lbl = ref === today ? '오늘' : fmtShortDate(ref);
+      const dates = getWeekDates(ref), restRef = isRestOn(t, ref);
+      let wa = 0, wd = 0; dates.forEach((d) => { if (d <= today && routOccurs(t, d) && !isRestOn(t, d)) { wa++; if (isDoneOn(t, d)) wd++; } });
+      const pct = wa ? Math.round((wd / wa) * 100) : null;
+      const dot = pct === null ? 'bg-neutral-400' : (pct >= 60 ? 'bg-emerald-600' : (pct >= 20 ? 'bg-amber-400' : 'bg-rose-400'));
+      $('routine-body').innerHTML = `
+        <div><div class="text-sm font-bold">${esc(t.title)} <span class="text-[11px] font-normal text-neutral-600">${fmtDur(t.durationMin)}</span></div><div class="flex items-center gap-1.5 text-[11px] text-neutral-700 mt-0.5"><span class="w-2 h-2 ${dot}"></span><span>${fmtRoutLabel(r)} · ${routStreak(t, ref)}일째${pct !== null ? ` · 이번 주 ${pct}%` : ''}</span></div></div>
+        <div class="p-2.5 bg-neutral-100 border border-neutral-300 space-y-2">
+          <div class="flex justify-between text-[11px]"><span class="font-semibold">이번 주 7일 신호등</span><span class="text-neutral-600">눌러서 완료 체크</span></div>
+          <div class="grid grid-cols-7 gap-1 text-center">${dates.map((d) => {
+            const occ = routOccurs(t, d), done = isDoneOn(t, d), rest = isRestOn(t, d), fut = d > today, ok = occ && !fut;
+            const [cls, mk] = !occ ? ['border-transparent text-neutral-400', '·'] : (done ? ['bg-blue-600 border-blue-600 text-white font-bold', '✓'] : (rest ? ['bg-neutral-300 border-neutral-400 text-neutral-700 text-[10px]', '쉼'] : (fut ? ['bg-white border-solid border-neutral-400 text-neutral-400', '·'] : (d === today ? ['bg-white border-neutral-500 text-neutral-700', '○'] : ['bg-rose-100 border-rose-300 text-rose-800 font-bold', '–']))));
+            return `<div class="space-y-1"><div class="text-[10px] ${d === today ? 'font-bold text-neutral-900' : 'text-neutral-600'}">${DAY_KO[parseDate(d).getDay()]}</div><button type="button" data-action="rout-date" data-date="${d}" ${ok ? '' : 'disabled'} class="w-8 h-8 mx-auto border flex items-center justify-center text-xs ${cls} ${d === ref ? 'ring-2 ring-neutral-900 ring-offset-1' : ''}">${mk}</button></div>`;
+          }).join('')}</div>
+        </div>
+        <div class="space-y-2"><span class="block text-xs font-semibold">반복 설정</span><div class="grid grid-cols-4 gap-1.5">${[['daily','매일'],['weekdays','평일'],['weekends','주말'],['custom','요일']].map(([f,l]) => `<button type="button" data-action="rout-freq" data-freq="${f}" class="btn h-8 ${r.freq === f ? 'btn-blue' : ''}">${l}</button>`).join('')}</div>${r.freq === 'custom' ? `<div class="grid grid-cols-7 gap-1">${MON_FIRST.map((d) => `<button type="button" data-action="rout-day" data-day="${d}" class="btn h-8 ${(r.days || []).includes(d) ? 'btn-blue' : ''}">${DAY_KO[d]}</button>`).join('')}</div>` : ''}</div>`;
+      $('routine-footer').innerHTML = `<button type="button" data-action="${restRef ? 'routine-unrest' : 'routine-rest'}" data-id="${esc(t.id)}" ${routOccurs(t, ref) ? '' : 'disabled'} class="btn flex-1 h-8 border-neutral-400">${restRef ? `${lbl} 쉼 취소` : `${lbl}만 쉬기`}</button><button type="button" data-action="rout-off" class="btn h-8">루틴 해제</button>`;
+    }
+
+    /* ===== 모달 3: VS 비교 ===== */
+    const activeDec = () => { if (!state.decisions.length) return null; let d = getDec(ui.vsId); if (!d) { d = state.decisions[0]; ui.vsId = d.id; } return d; };
+    const rankDec = (d) => (d?.options || []).map((o) => ({ ...o, total: (d.criteria || []).reduce((s, c) => s + Number(d.scores?.[o.id]?.[c.id] ?? 3) * clamp(c.weight, 1, 5, 3), 0) })).sort((a, b) => b.total - a.total);
+    const closeVs = () => { clearArmed(); $('vs-modal').classList.add('hidden'); renderAll(); };
+    function openVs(tid = null) {
+      if (ui.editorMode) closeEditor(); clearArmed();
+      if (tid) {
+        const t = getTask(tid), ex = state.decisions.find((d) => d.linkedTaskId === tid) || getDec(t?.decisionId);
+        if (ex) { ex.linkedTaskId = tid; ui.vsId = ex.id; }
+        else {
+          const nd = { id: uid(), title: t?.title || '새 고민', linkedTaskId: tid, options: [{ id: uid(), name: '선택지 A' }, { id: uid(), name: '선택지 B' }], criteria: suggestCriteria(t?.title).map(([name, weight]) => ({ id: uid(), name, weight })), scores: {} };
+          state.decisions.push(nd); if (t) t.decisionId = nd.id; ui.vsId = nd.id; saveState();
+        }
+      } else if (!state.decisions.length) {
+        const nd = { id: uid(), title: '새 고민', linkedTaskId: null, options: [{ id: uid(), name: '선택지 A' }, { id: uid(), name: '선택지 B' }], criteria: suggestCriteria('').map(([name, weight]) => ({ id: uid(), name, weight })), scores: {} };
+        state.decisions.push(nd); ui.vsId = nd.id; saveState();
+      }
+      renderVs(); $('vs-modal').classList.remove('hidden');
+    }
+    function syncVsWin() {
+      const w = rankDec(activeDec())[0];
+      if ($('vs-winner-label')) $('vs-winner-label').textContent = w ? `1순위: ${w.name.trim() || '선택지'}` : '';
+      if ($('btn-vs-commit')) $('btn-vs-commit').textContent = w ? `'${w.name.trim() || '선택지'}'(1순위) 확정 배치` : '선택지 추가 필요';
+    }
+    function renderVs() {
+      const dec = activeDec();
+      $('vs-tabs').innerHTML = state.decisions.map((d) => `<button type="button" data-action="vs-sel" data-id="${esc(d.id)}" class="btn shrink-0 ${dec?.id === d.id ? 'btn-dark' : ''}">${esc(d.title || '고민')}</button>`).join('');
+      $('btn-vs-delete').classList.toggle('hidden', !dec);
+      if (!dec) { $('vs-body').innerHTML = '<div class="py-8 text-center text-xs text-neutral-600">+ 새 고민으로 시작하세요.</div>'; $('vs-footer').innerHTML = ''; return; }
+      const rk = rankDec(dec), win = rk[0], sc = Object.fromEntries(rk.map((r) => [r.id, r.total]));
+      $('vs-body').innerHTML = `
+        <div><label class="block text-xs font-semibold text-neutral-700 mb-1">고민 주제</label><input id="vs-title" type="text" value="${esc(dec.title)}" class="inp text-sm font-medium" /></div>
+        <div class="p-2.5 bg-neutral-100 border border-neutral-300 space-y-2">
+          <div class="flex justify-between items-center"><span class="text-xs font-semibold">평가 기준 &amp; 중요도</span><button type="button" data-action="vs-sug" class="btn btn-dark h-6">기준 추천</button></div>
+          ${dec.criteria.map((c) => `<div class="flex items-center gap-1.5 bg-white px-2 py-1 border border-neutral-300"><span class="text-xs truncate flex-1">${esc(c.name)}</span><select data-vs-w="${esc(c.id)}" class="px-1 py-0.5 border border-neutral-300 text-[11px] bg-neutral-100">${[1,2,3,4,5].map((w) => `<option value="${w}" ${clamp(c.weight,1,5,3)===w?'selected':''}>×${w}</option>`).join('')}</select><button type="button" data-action="vs-dc" data-c="${esc(c.id)}" class="w-5 text-neutral-600">&times;</button></div>`).join('')}
+          <div class="flex gap-1.5"><input id="vs-new-crit" type="text" placeholder="새 기준 추가" class="inp flex-1" /><button type="button" data-action="vs-ac" class="btn btn-dark">추가</button></div>
+        </div>
+        <div class="space-y-2">
+          <div class="flex justify-between"><span class="text-xs font-semibold">선택지 비교 (1~5점)</span><span id="vs-winner-label" class="text-[11px] font-bold truncate">${win ? `1순위: ${esc(win.name.trim() || '선택지')}` : ''}</span></div>
+          ${dec.options.map((o) => {
+            const isW = win?.id === o.id;
+            return `<div class="border ${isW ? 'border-amber-500 bg-amber-50/40' : 'border-neutral-300 bg-white'} p-2.5 space-y-2"><div class="flex items-center gap-1.5"><input type="text" data-vs-on="${esc(o.id)}" maxlength="60" value="${esc(o.name)}" class="inp font-bold flex-1" /><button type="button" data-action="vs-do" data-o="${esc(o.id)}" class="w-6 text-neutral-600">&times;</button></div><div class="flex justify-between items-center"><span class="px-1.5 py-0.5 text-[10px] font-bold ${isW ? 'bg-amber-300' : 'bg-neutral-200 text-neutral-800'}">${sc[o.id] ?? 0}점${isW ? ' · 1순위' : ''}</span><button type="button" data-action="vs-win" data-o="${esc(o.id)}" class="px-2 py-0.5 bg-amber-200 text-[10px] font-bold">바로 확정</button></div>${dec.criteria.map((c) => { const v0 = Number(dec.scores?.[o.id]?.[c.id] ?? 3); return `<div><div class="flex justify-between text-[11px] text-neutral-700 mb-0.5"><span class="truncate">${esc(c.name)}</span><span>×${clamp(c.weight,1,5,3)}</span></div><div class="grid grid-cols-5 gap-1">${[1,2,3,4,5].map((v) => `<button type="button" data-action="vs-sc" data-o="${esc(o.id)}" data-c="${esc(c.id)}" data-v="${v}" class="btn ${v0===v?'btn-dark':''}">${v}</button>`).join('')}</div></div>`; }).join('')}</div>`;
+          }).join('')}
+          <div class="flex gap-1.5"><input id="vs-new-opt" type="text" placeholder="새 선택지 추가" class="inp flex-1" /><button type="button" data-action="vs-ao" class="btn btn-dark">추가</button></div>
+        </div>`;
+      $('vs-footer').innerHTML = `
+        <div class="flex items-center justify-between gap-1 flex-wrap">
+          <div class="flex gap-1">${[10,20,30,60].map((m) => `<button type="button" data-action="vs-dur" data-d="${m}" class="btn h-6 ${ui.vsDur===m?'btn-dark':''}">${m}분</button>`).join('')}</div>
+          <div class="flex gap-1">${[['now','지금'],['top','미정 위'],['bottom','미정 아래']].map(([v,l]) => `<button type="button" data-action="vs-pl" data-v="${v}" class="btn h-6 ${ui.vsPlace===v?'btn-dark':''}">${l}</button>`).join('')}</div>
+        </div>
+        <button id="btn-vs-commit" type="button" data-action="vs-commit" class="btn btn-dark w-full h-8">${win ? `'${esc(win.name.trim() || '선택지')}'(1순위) 확정 배치` : '선택지 추가 필요'}</button>`;
+    }
+
+    function commitVs(forced = null) {
+      const dec = activeDec(); if (!dec) return;
+      const wName = String(forced ?? rankDec(dec)[0]?.name ?? '').trim();
+      if (!wName) return showToast('선택지를 먼저 추가해 주세요.');
+      const td = ui.vsPlace === 'now' ? getToday() : ui.selectedDate;
+      const sm = ui.vsPlace === 'now' ? getNowMin() : null;
+      const ord = ui.vsPlace === 'now' ? 0 : (ui.vsPlace === 'top' ? minOrder(td) : nextOrder(td));
+      pushUndo();
+      let t = getTask(dec.linkedTaskId);
+      const title = `${dec.title || '결정'}: ${wName}`;
+      if (t) Object.assign(t, { title, durationMin: normDur(ui.vsDur, 20), date: td, startMin: sm, order: ord, done: false, thinking: false, decisionId: dec.id });
+      else { t = { id: uid(), title, durationMin: normDur(ui.vsDur, 20), date: td, startMin: sm, order: ord, done: false, thinking: false, decisionId: dec.id, routine: null }; state.tasks.push(t); dec.linkedTaskId = t.id; }
+      ui.selectedDate = td; saveState(); closeVs(); showToast(`'${wName}' 확정 배치됨`, true);
+    }
+
+    /* ===== 액션 핸들러 맵 ===== */
+    const ACTIONS = {
+      'set-dur': (el) => { state.defaultDur = normDur(el.dataset.dur, 10); commitChange(); },
+      'edit-time': (el) => openEditor('task', el.dataset.id, true),
+      'open-vs': (el) => openVs(el.dataset.id),
+      'open-routine': (el) => { const t = getTask(el.dataset.id); if (!t || !isRout(t)) return; if (ui.editorMode) closeEditor(); clearArmed(); ui.routId = t.id; renderRoutModal(); $('routine-modal').classList.remove('hidden'); },
+      'close-routine': () => closeRoutModal(),
+      'toggle-done-rout': () => { ui.showDoneRout = !ui.showDoneRout; renderDayList(); },
+      'routine-dot-info': () => { const rs = dayRoutStats(ui.selectedDate); if (rs.label) showToast(rs.label); },
+      'routine-rest': (el) => { const t = getTask(el.dataset.id); if (!isRout(t)) return; pushUndo(); t.routine.restDates[ui.selectedDate] = true; delete t.routine.doneDates[ui.selectedDate]; recordHabit('routine_rest', { date: ui.selectedDate }); commitChange(`'${t.title}' 쉼 처리`, true); if (ui.routId === t.id) renderRoutModal(); },
+      'routine-unrest': (el) => { const t = getTask(el.dataset.id); if (!isRout(t)) return; pushUndo(); delete t.routine.restDates[ui.selectedDate]; commitChange('쉼을 취소했습니다.', true); if (ui.routId === t.id) renderRoutModal(); },
+      'rout-date': (el) => { const t = getTask(ui.routId), d = el.dataset.date; if (!isRout(t) || !isValidDate(d) || d > getToday()) return; pushUndo(); const was = Boolean(t.routine.doneDates[d]); if (was) delete t.routine.doneDates[d]; else { t.routine.doneDates[d] = true; delete t.routine.restDates[d]; } recordHabit(was ? 'uncomplete' : 'complete', t); commitChange(); renderRoutModal(); },
+      'rout-freq': (el) => { const t = getTask(ui.routId); if (!isRout(t)) return; pushUndo(); t.routine.freq = el.dataset.freq; if (t.routine.freq === 'custom' && !t.routine.days?.length) t.routine.days = [1, 3, 5]; commitChange(); renderRoutModal(); },
+      'rout-day': (el) => { const t = getTask(ui.routId), d = Number(el.dataset.day); if (!isRout(t)) return; const cur = [...(t.routine.days || [])]; if (cur.includes(d)) { if (cur.length <= 1) return showToast('최소 1개 요일을 선택하세요.'); pushUndo(); t.routine.days = cur.filter((x) => x !== d); } else { pushUndo(); t.routine.days = [...cur, d]; } commitChange(); renderRoutModal(); },
+      'rout-off': (el) => confirmTwoTap(el, 'rout-off', () => { const t = getTask(ui.routId); if (!isRout(t)) return; pushUndo(); t.done = isDoneOn(t, ui.selectedDate); t.date = ui.selectedDate; t.routine = null; closeRoutModal(); commitChange('일반 할 일로 전환했습니다.', true); }),
+      'open-day-planner': () => openRec('day'),
+      'toggle-done': (el) => {
+        const t = getTask(el.dataset.id); if (!t) return; pushUndo();
+        if (isRout(t)) {
+          const d = ui.selectedDate, was = isDoneOn(t, d);
+          if (was) delete t.routine.doneDates[d]; else { t.routine.doneDates[d] = true; delete t.routine.restDates[d]; }
+          recordHabit(was ? 'uncomplete' : 'complete', t);
+          commitChange(was ? '완료 취소' : `'${t.title}' 완료! (${routStreak(t, d)}일째)`, true);
+          return;
+        }
+        t.done = !t.done; if (t.done && !t.date) t.date = getToday();
+        recordHabit(t.done ? 'complete' : 'uncomplete', t);
+        commitChange(t.done ? `'${t.title}' 완료!` : '미완료로 복구됨', true);
+        if (ui.editorMode === 'settings') openEditor('settings');
+      },
+      'move-later': (el) => { const t = getTask(el.dataset.id); if (!t) return; pushUndo(); t.date = null; t.order = nextOrder(null); commitChange('나중 할 일로 옮겼습니다.', true); },
+      'move-to-day': (el) => { const t = getTask(el.dataset.id); if (!t) return; pushUndo(); t.date = ui.selectedDate; t.order = nextOrder(ui.selectedDate); commitChange(`${fmtShortDate(ui.selectedDate)}로 올렸습니다.`, true); },
+      'move-up': (el) => reorderUntimed(el.dataset.id, -1),
+      'move-down': (el) => reorderUntimed(el.dataset.id, 1),
+      'del-task': (el) => { deleteTask(el.dataset.id); if (ui.editorMode === 'settings') openEditor('settings'); },
+      'clear-done': (el) => confirmTwoTap(el, 'clear-done', () => { pushUndo(); const rm = state.tasks.filter((t) => !isRout(t) && t.done); state.tasks = state.tasks.filter((t) => isRout(t) || !t.done); const ids = new Set(rm.map((x) => x.id)); state.decisions.forEach((d) => { if (ids.has(d.linkedTaskId)) d.linkedTaskId = null; }); commitChange(`끝낸 것 ${rm.length}개 비움`, true); if (ui.editorMode === 'settings') openEditor('settings'); }),
+      'rec-close': () => { ui.recSeq++; ui.recLoading = false; resetDayPlan(); ui.recOpen = false; ui.recEditProf = false; renderAll(); },
+      'rec-tab': (el) => { ui.recTab = el.dataset.tab === 'single' ? 'single' : 'day'; if (ui.recTab === 'single' && !ui.recItem && !ui.recLoading) fetchRec(); else renderAll(); },
+      'day-mode': (el) => { ui.dayMode = el.dataset.mode; ui.dayModeManual = true; resetDayPlan(); renderAll(); },
+      'day-gen-sched': () => runDayPlan('schedule', false),
+      'day-gen-full': () => runDayPlan('full', false),
+      'day-regen': () => runDayPlan(ui.dayPlanMeta?.mode || 'auto', true),
+      'day-commit': () => commitDayPlan(),
+      'day-toggle-fills': () => { const f = (ui.dayPlan || []).filter((x) => x.source === 'ai_fill'); if (!f.length) return; const on = !f.some((x) => x.checked); f.forEach((x) => { x.checked = on; }); renderRecCard(); },
+      'rec-prof-preset': (el) => { ui.recPreset = el.dataset.id; syncProfUI('rec-profile-input', 'rec-preset-preview', ui.recPreset, 'rec-prof'); },
+      'rec-prof-apply': () => { const i = $('rec-profile-input'); if (i) { i.value = getPreset(ui.recPreset).text; i.focus(); } syncProfUI('rec-profile-input', 'rec-preset-preview', ui.recPreset, 'rec-prof'); },
+      'rec-prof-clear': () => { const i = $('rec-profile-input'); if (i) { i.value = ''; i.focus(); } syncProfUI('rec-profile-input', 'rec-preset-preview', ui.recPreset, 'rec-prof'); },
+      'rec-save-prof': () => {
+        const v = ($('rec-profile-input')?.value || '').trim().slice(0, PROFILE_MAX);
+        state.profile = v; state.profilePresetId = ui.recPreset; saveState(); ui.recEditProf = false;
+        if (ui.recTab === 'single') { ui.recSeq++; ui.recLoading = false; ui.recItem = null; fetchRec(); }
+        else {
+          resetDayPlan();
+          const det = classifyProfileInput(v, false, false);
+          if (det.kind === 'schedule' || det.kind === 'mixed') runDayPlan('schedule', false);
+          else renderAll();
+        }
+        showToast(v ? '내 상황·플랜을 저장했습니다.' : `${getPreset(state.profilePresetId).label} 예시 적용`);
+      },
+      'rec-skip-prof': () => { ui.recSkipProf = true; ui.recEditProf = false; if (ui.recTab === 'single' && !ui.recItem) fetchRec(); else renderAll(); },
+      'rec-edit-prof': () => { ui.recPreset = state.profilePresetId || 'worker'; ui.recEditProf = true; renderAll(); setTimeout(() => $('rec-profile-input')?.focus(), 40); },
+      'rec-next': () => { if (ui.recItem) { recordHabit('rec_reject', ui.recItem); saveState(); } ui.recItem = null; fetchRec(); },
+      'rec-add-day': () => acceptRec(ui.selectedDate),
+      'rec-add-later': () => acceptRec(null),
+      'close-editor': () => closeEditor(),
+      'ed-time': (el) => { if ($('ed-time')) $('ed-time').value = el.dataset.val === 'now' ? minToHHMM(getNowMin()) : el.dataset.val; syncEdTaskPrev(); },
+      'ed-dur': (el) => { if ($('ed-dur')) $('ed-dur').value = el.dataset.dur; syncEdTaskPrev(); },
+      'ed-rout-freq': (el) => { ui.editFreq = el.dataset.freq; syncEdRout(); },
+      'ed-rout-day': (el) => { const d = Number(el.dataset.day); if (ui.editDays.includes(d)) { if (ui.editDays.length <= 1) return showToast('최소 1개 요일 선택'); ui.editDays = ui.editDays.filter((x) => x !== d); } else ui.editDays.push(d); syncEdRout(); },
+      'ed-del': () => { const id = ui.editId; closeEditor(); deleteTask(id); },
+      'ed-save': () => {
+        const t = getTask(ui.editId), title = $('ed-title').value.trim();
+        if (!t || !title) return showToast('이름을 입력해 주세요.');
+        pushUndo();
+        const dv = $('ed-date').value, wantR = $('ed-routine').checked;
+        t.title = title; t.startMin = hhmmToMin($('ed-time').value); t.durationMin = normDur($('ed-dur').value, 10); t.thinking = $('ed-thinking').checked;
+        if (wantR) {
+          const prev = isRout(t) ? t.routine : null, bd = isValidDate(dv) ? dv : (prev?.startDate || ui.selectedDate || getToday());
+          const dd = prev ? { ...prev.doneDates } : {}; if (!prev && t.done) dd[t.date || bd] = true;
+          t.date = bd; t.done = false;
+          t.routine = { freq: ui.editFreq, days: ui.editFreq === 'custom' ? [...ui.editDays] : [], startDate: bd, doneDates: dd, restDates: prev ? { ...prev.restDates } : {} };
+        } else {
+          if (isRout(t)) { t.done = isDoneOn(t, ui.selectedDate); t.routine = null; }
+          t.date = isValidDate(dv) ? dv : null;
+        }
+        closeEditor(); commitChange('저장했습니다.', true);
+      },
+      'set-prof-preset': (el) => { ui.setPreset = el.dataset.id; syncProfUI('ed-settings-profile', 'ed-settings-preset-preview', ui.setPreset, 'set-prof'); },
+      'set-prof-apply': () => { const i = $('ed-settings-profile'); if (i) { i.value = getPreset(ui.setPreset).text; i.focus(); } syncProfUI('ed-settings-profile', 'ed-settings-preset-preview', ui.setPreset, 'set-prof'); },
+      'set-prof-clear': () => { const i = $('ed-settings-profile'); if (i) { i.value = ''; i.focus(); } syncProfUI('ed-settings-profile', 'ed-settings-preset-preview', ui.setPreset, 'set-prof'); },
+      'ed-save-set': () => {
+        setApiKey($('ed-api-key').value);
+        state.profile = ($('ed-settings-profile')?.value || '').trim().slice(0, PROFILE_MAX);
+        state.profilePresetId = ui.setPreset; resetDayPlan(); closeEditor(); commitChange('설정을 저장했습니다.');
+      },
+      'export-json': () => {
+        try {
+          const a = document.createElement('a'), u = URL.createObjectURL(new Blob([JSON.stringify({ version: 2, exportedAt: new Date().toISOString(), ...state }, null, 2)], { type: 'application/json' }));
+          a.href = u; a.download = `planblock-backup-${getToday()}.json`; document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(u), 1000); showToast('백업 파일을 저장했습니다.');
+        } catch { showToast('백업 저장 실패'); }
+      },
+      'import-json': () => $('import-file-input').click(),
+      'reset-demo': (el) => confirmTwoTap(el, 'reset-demo', () => { state = defaultState(); undoSnap = null; ui.selectedDate = getToday(); ui.recOpen = false; ui.recEditProf = false; ui.recSeq++; ui.recLoading = false; resetDayPlan(); ui.dayModeManual = false; ui.dayMode = getDefaultMode(ui.selectedDate); closeEditor(); $('routine-modal').classList.add('hidden'); $('vs-modal').classList.add('hidden'); commitChange('전체 데이터를 비웠습니다.'); }),
+      'close-vs': () => closeVs(),
+      'vs-sel': (el) => { clearArmed(); ui.vsId = el.dataset.id; renderVs(); },
+      'vs-new': () => { const nd = { id: uid(), title: '새 고민', linkedTaskId: null, options: [{ id: uid(), name: '선택지 A' }, { id: uid(), name: '선택지 B' }], criteria: suggestCriteria('').map(([name, weight]) => ({ id: uid(), name, weight })), scores: {} }; state.decisions.push(nd); ui.vsId = nd.id; saveState(); renderVs(); },
+      'vs-delete': (el) => confirmTwoTap(el, 'vs-del', () => { const d = activeDec(); if (!d) return; pushUndo(); state.tasks.forEach((t) => { if (t.decisionId === d.id) t.decisionId = null; }); state.decisions = state.decisions.filter((x) => x.id !== d.id); ui.vsId = state.decisions[0]?.id || null; saveState(); if (!state.decisions.length) closeVs(); else renderVs(); }),
+      'vs-ao': () => { const d = activeDec(), v = $('vs-new-opt')?.value.trim(); if (d && v) { d.options.push({ id: uid(), name: v }); saveState(); renderVs(); } },
+      'vs-do': (el) => { const d = activeDec(); if (d) { d.options = d.options.filter((o) => o.id !== el.dataset.o); saveState(); renderVs(); } },
+      'vs-ac': () => { const d = activeDec(), v = $('vs-new-crit')?.value.trim(); if (d && v) { d.criteria.push({ id: uid(), name: v, weight: 3 }); saveState(); renderVs(); } },
+      'vs-dc': (el) => { const d = activeDec(); if (d) { d.criteria = d.criteria.filter((c) => c.id !== el.dataset.c); saveState(); renderVs(); } },
+      'vs-sug': () => { const d = activeDec(); if (d) { d.criteria = suggestCriteria(d.title).map(([name, weight]) => ({ id: uid(), name, weight })); saveState(); renderVs(); } },
+      'vs-sc': (el) => { const d = activeDec(); if (!d) return; d.scores[el.dataset.o] = d.scores[el.dataset.o] || {}; d.scores[el.dataset.o][el.dataset.c] = Number(el.dataset.v); saveState(); renderVs(); },
+      'vs-win': (el) => { const o = activeDec()?.options.find((x) => x.id === el.dataset.o); if (o) commitVs(o.name.trim() || '선택지'); },
+      'vs-dur': (el) => { ui.vsDur = Number(el.dataset.d); renderVs(); },
+      'vs-pl': (el) => { ui.vsPlace = el.dataset.v; renderVs(); },
+      'vs-commit': () => commitVs(null)
+    };
+
+    function deleteTask(id) {
+      const t = getTask(id); if (!t) return;
+      pushUndo(); state.tasks = state.tasks.filter((x) => x.id !== id);
+      state.decisions.forEach((d) => { if (d.linkedTaskId === id) d.linkedTaskId = null; });
+      commitChange(`'${t.title}' 삭제됨`, true);
+    }
+    function reorderUntimed(id, delta) {
+      const grp = state.tasks.filter((x) => isActiveOn(x, ui.selectedDate) && normStartMin(x.startMin) === null).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+      const i = grp.findIndex((x) => x.id === id), n = i + delta;
+      if (i < 0 || n < 0 || n >= grp.length) return;
+      pushUndo(); [grp[i], grp[n]] = [grp[n], grp[i]]; grp.forEach((x, idx) => { x.order = idx; }); commitChange();
+    }
+    function acceptRec(td) {
+      if (!ui.recItem) return;
+      const { title, durationMin } = ui.recItem;
+      pushUndo();
+      state.tasks.push({ id: uid(), title, durationMin: normDur(durationMin, 20), date: td, startMin: null, order: nextOrder(td), done: false, thinking: detectThinking(title), decisionId: null, routine: null });
+      recordHabit('rec_accept', ui.recItem); ui.recItem = null; ui.recOpen = false;
+      commitChange(`'${title}' ${td ? fmtShortDate(td) : '나중'}에 추가됨`, true);
+    }
+
+    /* ===== 이벤트 바인딩 & 초기화 ===== */
+    function bindEvents() {
+      $('btn-prev-day').onclick = () => changeDate(shiftDate(ui.selectedDate, -1));
+      $('btn-next-day').onclick = () => changeDate(shiftDate(ui.selectedDate, 1));
+      $('btn-go-today').onclick = () => changeDate(getToday());
+      $('btn-open-settings').onclick = () => openEditor('settings');
+      if ($('btn-toggle-past')) $('btn-toggle-past').onclick = () => { ui.showPast = !ui.showPast; renderDayList(); };
+      $('btn-toggle-later').onclick = () => { ui.showLater = !ui.showLater; renderAll(); };
+      $('btn-toggle-tray').onclick = () => { ui.trayOpen = !ui.trayOpen; renderAll(); };
+      $('btn-toggle-target').onclick = () => { ui.targetLater = !ui.targetLater; renderAll(); };
+      $('btn-split').onclick = splitInput;
+      $('btn-add').onclick = () => $('dump-input').value.trim() ? addSingle() : openRec(ui.recOpen ? ui.recTab : 'day');
+      $('btn-clear-time').onclick = () => { $('input-time').value = ''; $('btn-clear-time').classList.add('hidden'); renderAll(); };
+      $('toast-undo').onclick = () => { if (!undoSnap) return; try { state = normState(JSON.parse(undoSnap)); undoSnap = null; commitChange('이전 상태로 되돌렸습니다.'); } catch {} };
+
+      const di = $('dump-input');
+      di.oninput = () => { di.style.height = 'auto'; di.style.height = Math.min(96, di.scrollHeight) + 'px'; renderAll(); };
+      di.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (di.value.trim()) addSingle(); } };
+      $('input-time').oninput = (e) => { $('btn-clear-time').classList.toggle('hidden', !e.target.value); renderAll(); };
+      $('import-file-input').onchange = (e) => {
+        const f = e.target.files?.[0]; if (!f) return;
+        const r = new FileReader();
+        r.onload = () => {
+          try {
+            const p = JSON.parse(String(r.result || '{}')); if (!Array.isArray(p.tasks)) throw 0;
+            pushUndo(); state = normState(p); ui.recSeq++; ui.recLoading = false; ui.recOpen = false; resetDayPlan();
+            ui.routId = null; ui.vsId = state.decisions[0]?.id || null;
+            $('routine-modal').classList.add('hidden'); $('vs-modal').classList.add('hidden'); closeEditor();
+            commitChange('백업을 불러왔습니다.', true);
+          } catch { showToast('올바른 PlanBlock 백업 파일이 아닙니다.'); }
+          e.target.value = '';
+        };
+        r.readAsText(f);
+      };
+
+      document.addEventListener('click', (e) => {
+        if (ui.trayOpen && !e.target.closest('#composer')) { ui.trayOpen = false; renderAll(); }
+        if (e.target.id === 'editor-modal') closeEditor();
+        if (e.target.id === 'vs-modal') closeVs();
+        if (e.target.id === 'routine-modal') closeRoutModal();
+        const el = e.target.closest('[data-action]');
+        if (el) { e.stopPropagation(); ACTIONS[el.dataset.action]?.(el); return; }
+        if (!e.target.closest('button,input,select,textarea,label')) {
+          const c = e.target.closest('[data-task-card]');
+          if (c) openEditor('task', c.dataset.taskCard);
+        }
+      });
+
+      document.addEventListener('input', (e) => {
+        const t = e.target;
+        if (t.dataset?.vsOn) { const o = activeDec()?.options.find((x) => x.id === t.dataset.vsOn); if (o) { o.name = t.value; saveState(); syncVsWin(); } }
+        else if (t.id === 'rec-profile-input') syncProfUI('rec-profile-input', 'rec-preset-preview', ui.recPreset, 'rec-prof');
+        else if (t.id === 'ed-settings-profile') syncProfUI('ed-settings-profile', 'ed-settings-preset-preview', ui.setPreset, 'set-prof');
+        else if (t.id === 'ed-dur' || t.id === 'ed-time') syncEdTaskPrev();
+        else if (t.id === 'vs-title') { const d = activeDec(); if (d) { d.title = t.value; saveState(); const tab = document.querySelector(`#vs-tabs [data-id="${d.id}"]`); if (tab) tab.textContent = d.title || '고민'; } }
+      });
+
+      document.addEventListener('change', (e) => {
+        const t = e.target;
+        if (t.id === 'ed-routine') syncEdRout();
+        else if (t.id === 'chk-day-later') ui.dayIncLater = t.checked;
+        else if (t.dataset?.dayPick && ui.dayPlan) { const it = ui.dayPlan.find((x) => x.id === t.dataset.dayPick); if (it) { it.checked = t.checked; renderRecCard(); } }
+        else if (t.dataset?.vsOn) { const o = activeDec()?.options.find((x) => x.id === t.dataset.vsOn); if (o) { o.name = t.value.trim() || '선택지'; t.value = o.name; saveState(); syncVsWin(); } }
+        else if (t.dataset?.vsW) { const c = activeDec()?.criteria.find((x) => x.id === t.dataset.vsW); if (c) { c.weight = clamp(t.value, 1, 5, 3); saveState(); renderVs(); } }
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          if (!$('editor-modal').classList.contains('hidden')) closeEditor();
+          else if (!$('vs-modal').classList.contains('hidden')) closeVs();
+          else if (!$('routine-modal').classList.contains('hidden')) closeRoutModal();
+          else if (ui.recOpen) ACTIONS['rec-close']();
+        }
+        if (e.key === 'Enter' && !e.isComposing) {
+          if (e.target.dataset?.vsOn) { e.preventDefault(); e.target.blur(); }
+          if (e.target.id === 'ed-api-key') { e.preventDefault(); ACTIONS['ed-save-set'](); }
+          if (e.target.id === 'vs-new-opt') { e.preventDefault(); ACTIONS['vs-ao'](); }
+          if (e.target.id === 'vs-new-crit') { e.preventDefault(); ACTIONS['vs-ac'](); }
+        }
+      });
+    }
+
+    function refreshClock() {
+      const now = getToday();
+      if (now !== lastToday) {
+        if (ui.selectedDate === lastToday) { ui.selectedDate = now; resetDayPlan(); if (!ui.dayModeManual) ui.dayMode = getDefaultMode(now); }
+        lastToday = now;
+      }
+      if (!ui.editorMode && $('vs-modal').classList.contains('hidden') && $('routine-modal').classList.contains('hidden')) renderAll();
+    }
+
+    function init() {
+      state = loadState();
+      bindEvents();
+      renderAll();
+      setInterval(() => {
+        const nowEl = $('day-now');
+        if (nowEl && ui.selectedDate === getToday()) nowEl.textContent = fmtNowClock();
+      }, 1000);
+      setInterval(refreshClock, 30000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshClock(); });
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
+  })();
+  </script>
+</body>
+</html>
